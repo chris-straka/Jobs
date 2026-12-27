@@ -54,7 +54,7 @@ When asked to tailor an application:
    `content/*.yml` just to fit one posting.
 3. Three levers, in order of leverage:
    - `summary:` — override it to fit the posting. This is the highest-value
-     edit; the default is generic. See "Writing a summary" below.
+     edit; the default is generic. See "Writing resume wording" below.
    - `skills:` — override with the same skills reordered so the posting's stack
      comes first.
    - `projects:` — defaults to the track's list in `content/defaults.yml`.
@@ -63,34 +63,51 @@ When asked to tailor an application:
 4. Run `ja build <dir>`. It fails if the PDF is more than one page.
 5. Report which bullets you swapped in and why.
 
-## Writing a summary
+## Writing resume wording
 
-One to three tight sentences, in this order:
+Never show Chris a first draft. Write at least three versions, run each through
+the checklist, drop any that fails, and show the best one with its weakest
+point. Fix what the checklist finds yourself; Chris shouldn't have to.
 
-1. **Who**: open with a role ("Software engineer focused on..."), never with a
-   verb like "Builds", and never in the first person.
-2. **Core skills** that matter for this posting, three or four of them.
-3. **One or two real wins**, with a number when a project has one. Say what was
-   built and what it proved. Most numbers come from tests or simulations, so
-   say so, and never let one read like results from a job.
-4. **The value to this role**, shown through the focus and the wins chosen.
+**Every line, summary or bullet**
 
-Leave out:
+1. **Result, not activity.** It says what changed or what was proved. "Checked",
+   "used", "worked on", "helped", "wrote queries" and counts of commits or lines
+   say only that time was spent.
+2. **So what?** Someone hiring for this job can say why it matters.
+3. **Only Chris.** If any applicant could write it, cut it ("clean, scalable
+   code", "eager to learn", "supports data reporting").
+4. **Plain words.** No jargon from inside a project ("medallion", "twin").
+   Read it aloud: if it sounds odd, small, or like boasting, rewrite it.
+5. **Honest number.** Prefer one. Say when it comes from a test or simulation,
+   and be able to answer "compared with what?".
+6. **Survives the follow-up.** Chris could explain it for five minutes, and the
+   project's README or history backs it up. Check there before writing it.
 
-- the job title, company, or city of the posting, and wanting the job
-- filler any applicant could write ("clean, scalable code", "eager to learn",
-  "pipelines that clean data and catch errors")
-- jargon from inside a project ("medallion", "content-addressed"). This goes
-  for bullets too.
-- anything Chris couldn't explain in an interview, or that the resume below it
-  doesn't back up
+**Bullets** start with a strong past-tense verb (built, cut, proved, automated,
+designed), say what the thing does for someone, and cover one point in at most
+two or three printed lines.
+
+**Summaries** are one to three sentences and under 50 words:
+
+1. Who: open with the role, never a verb or "I".
+2. Three or four core skills this job needs.
+3. One or two real wins that the bullets below prove.
+4. The value to this job, shown by which wins were chosen. Use the posting's
+   names for skills, but not its sentences, job title, company, or city.
+
+**AI tools.** The engineering is the headline and the tool is a detail inside
+it. Name the tool. Don't open with it, call Chris "AI-driven", or give it a
+sentence of its own. Bring it up when the posting asks for it.
 
 Approved summaries live in `content/summaries.yml`, and the tracker picks from
 them. Prefer one of those; add or change one only with Chris's approval.
 
-New grads are often told to skip the summary, so it has to earn its space.
-Sources, read 2026-12-27: Duke Career Hub's page on summary statements, and
-the software engineer resume guides from Cornell, Simplify, and Blind.
+Read 2026-12-27: Tech Interview Handbook (resume guide), UT Austin (strong
+bullets for technical resumes), Duke Career Hub (summary statements), and
+techinterview.org (AI tools on a resume; it cites recruiters without naming
+them, so it carries the least weight). They disagree on whether a new grad
+needs a summary, so it has to earn its space.
 
 ## Hard rules
 
