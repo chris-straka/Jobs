@@ -43,7 +43,7 @@ you edit.
 - `applications/` — the archive. `job.md` is the posting verbatim, `chris-straka-resume.pdf`
   is exactly what you sent.
 - `generic/` — the general resume. `generic/build.sh` builds it for Canada, the
-  US, and the UK.
+  US, and the UK, and in French and German from `content/i18n/`.
 - `applications.csv` — the tracker. `ja list` shows it with pdf + status checks;
   `ja status` moves an application (csv + job.md together).
 - `chrome-job-app-tracker/` — optional click-to-capture companion (MV3 extension

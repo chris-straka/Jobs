@@ -15,7 +15,9 @@ content/         master bullet library — single source of truth,
 templates/       lib.typ — the renderer, all layout lives here
 applications/    YYYY-MM-DD_company_role/ — job.md, resume.typ, chris-straka-resume.pdf, notes.md
 generic/         the general resume, not tied to a posting; edit resume.typ,
-                 then generic/build.sh makes one PDF per region (ca, us, uk)
+                 then generic/build.sh makes one PDF per region: ca, us, uk,
+                 and fr, de translated from content/i18n/<lang>.yml (same ids;
+                 change it with the English bullet)
 applications.csv tracker
 chrome-job-app-tracker/  the tooling: ja CLI + @jat/core (the one
                  implementation of add/build/list/status), local server,

@@ -30,6 +30,11 @@
   hits.first().text
 }
 
+// Text for a resume in another language: content/i18n/<lang>.yml, same ids.
+#let load-translation(lang) = {
+  if lang == "en" { none } else { yaml("../content/i18n/" + lang + ".yml") }
+}
+
 // `ja build` also compiles a copy with `--input shared=1` for the public
 // progress page: no header and no name in the PDF's metadata.
 #let shared = sys.inputs.at("shared", default: "") == "1"
@@ -49,6 +54,8 @@
   summary: auto, // auto = default for track; or pass a tailored string
   skills: auto, // auto = default for track; or pass an array of lines
   projects: auto,
+  lang: "en", // "fr" and "de" read content/i18n/<lang>.yml
+  paper: "us-letter",
   font-size: 12pt,
   leading: 0.40em,
   section-gap: 17pt,
@@ -58,12 +65,22 @@
   name-size: 19pt,
   font: ("Charter", "Georgia", "Libertinus Serif", "New Computer Modern"),
 ) = {
+  let tr = load-translation(lang)
+  let labels = if tr != none { tr.labels } else {
+    (
+      resume: "Resume",
+      summary: "Summary",
+      education: "Education",
+      skills: "Technical Skills",
+      projects: "Technical Systems Projects",
+    )
+  }
   set document(
-    title: if shared { "Resume" } else { db-profile.name + " - Resume" },
+    title: if shared { labels.resume } else { db-profile.name + " - " + labels.resume },
     author: if shared { () } else { db-profile.name },
   )
-  set page(paper: "us-letter", margin: margin)
-  set text(font: font, size: font-size, lang: "en")
+  set page(paper: paper, margin: margin)
+  set text(font: font, size: font-size, lang: lang)
   set par(leading: leading, justify: false)
   set block(spacing: 0pt)
   // tight: false so the gap BETWEEN bullets is larger than the gap between
@@ -86,13 +103,17 @@
       #text(size: name-size, weight: "bold")[#db-profile.name]
       #v(4pt, weak: true)
       #text(size: small)[
-        #db-profile.locations.at(region, default: db-profile.locations.us)
+        #if tr != none { tr.location } else {
+          db-profile.locations.at(region, default: db-profile.locations.us)
+        }
         | #link("mailto:" + db-profile.email)[#db-profile.email]
         | #db-profile.phone
       ]
     ]
 
-    let auth = db-profile.work_auth.at(region, default: none)
+    let auth = if tr != none { tr.at("work_auth", default: none) } else {
+      db-profile.work_auth.at(region, default: none)
+    }
     if auth != none {
       v(2pt, weak: true)
       align(center)[#text(size: small)[#auth]]
@@ -101,15 +122,17 @@
   }
 
   // ---- summary ----
-  let summary-text = if summary == auto { db-profile.summaries.at(track) } else { summary }
+  let summary-text = if summary != auto { summary } else if tr != none {
+    tr.summaries.at(track)
+  } else { db-profile.summaries.at(track) }
   if summary-text != none and summary-text != "" {
-    section("Summary")
+    section(labels.summary)
     summary-text
   }
 
   // ---- education ----
-  section("Education")
-  for e in db-education.entries {
+  section(labels.education)
+  for e in if tr != none { tr.education } else { db-education.entries } {
     block(width: 100%, below: 3.5pt)[
       #text(weight: "bold")[#e.degree] | #e.school #h(1fr) #e.date
     ]
@@ -118,7 +141,7 @@
   // ---- skills ----
   let skill-lines = if skills == auto { db-skills.at(track) } else { skills }
   if skill-lines != none and skill-lines.len() > 0 {
-    section("Technical Skills")
+    section(labels.skills)
     for sl in skill-lines {
       block(width: 100%, below: 2.5pt)[#sl]
     }
@@ -127,11 +150,12 @@
   // ---- projects ----
   let project-sel = if projects == auto { db-defaults.at(track, default: ()) } else { projects }
   if project-sel.len() > 0 {
-    section("Technical Systems Projects")
+    section(labels.projects)
     for (i, sel) in project-sel.enumerate() {
       let p = find-project(sel.id)
-      let title = sel.at("label", default: p.name)
-      let ctx = sel.at("context", default: p.context)
+      let words = if tr != none { tr.projects.at(sel.id) } else { p }
+      let title = sel.at("label", default: words.name)
+      let ctx = sel.at("context", default: words.context)
       let stack = sel.at("stack", default: none) // pass "" to hide, string to override
 
       if i > 0 { v(project-gap, weak: true) }
@@ -143,7 +167,10 @@
         #if ctx != none and ctx != "" [ #text(size: small)[| #ctx] ]
       ]
 
-      list(..sel.bullets.map(b => [#find-bullet(p, b)]))
+      list(..sel.bullets.map(b => {
+        let english = find-bullet(p, b) // also checks the id
+        if tr != none { words.bullets.at(b) } else { english }
+      }))
     }
   }
 }
