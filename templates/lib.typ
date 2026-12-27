@@ -39,6 +39,18 @@
 // progress page: no header and no name in the PDF's metadata.
 #let shared = sys.inputs.at("shared", default: "") == "1"
 
+// Invisible marks around each part. `typst query <file> "<fit>"` reads where
+// they landed, so tailoring can tell how many lines a part took and how much
+// of the page is left. They print nothing and move nothing.
+#let mark(part, edge) = context [#metadata((
+  part: part,
+  edge: edge,
+  page: here().page(),
+  y: here().position().y.pt(),
+))<fit>]
+
+#let marked(part, body) = [#mark(part, "start")#body#mark(part, "end")]
+
 // ---- main renderer --------------------------------------------------------
 //
 // DENSITY KNOBS: when a resume spills onto page 2, turn these down before you
@@ -127,7 +139,7 @@
   } else { db-profile.summaries.at(track) }
   if summary-text != none and summary-text != "" {
     section(labels.summary)
-    summary-text
+    [#h(0pt)#marked("summary", summary-text)]
   }
 
   // ---- education ----
@@ -161,16 +173,28 @@
       if i > 0 { v(project-gap, weak: true) }
 
       block(width: 100%, below: 5.5pt)[
+        #mark(sel.id, "start")
         #text(weight: "bold")[#title]
         #if stack == none and p.stack != "" [ #text(size: small)[| #p.stack] ]
         #if stack != none and stack != "" [ #text(size: small)[| #stack] ]
         #if ctx != none and ctx != "" [ #text(size: small)[| #ctx] ]
+        #mark(sel.id, "end")
       ]
 
       list(..sel.bullets.map(b => {
         let english = find-bullet(p, b) // also checks the id
-        if tr != none { words.bullets.at(b) } else { english }
+        marked(sel.id + ":" + b, if tr != none { words.bullets.at(b) } else { english })
       }))
     }
   }
+
+  // ---- how much page is left ----
+  context [#metadata((
+    part: "page",
+    page: here().page(),
+    y: here().position().y.pt(),
+    top: margin.pt(),
+    bottom: page.height.pt() - margin.pt(),
+    line: (measure[A \ A].height - measure[A].height).pt(),
+  ))<fit>]
 }

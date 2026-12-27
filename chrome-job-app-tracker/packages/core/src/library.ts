@@ -10,6 +10,8 @@ const ProjectsFile = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
+      stack: z.string().default(""),
+      context: z.string().default(""),
       bullets: z.array(z.object({ id: z.string(), text: z.string() })).default([]),
     }),
   ),
@@ -87,6 +89,15 @@ export function loadSkills(root: string, track: string): string[] {
   }
 }
 
+/** The applicant's own notes on how their resumes should read, or "". */
+export function loadTailoringNotes(root: string): string {
+  try {
+    return readFileSync(path.join(root, "content", "tailoring.md"), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Read the master bullet library. Unknown keys (e.g. `track`) are ignored.
  */
@@ -96,6 +107,8 @@ export function loadLibrary(root: string): LibraryProject[] {
   return parsed.projects.map((p) => ({
     id: p.id,
     name: p.name,
+    stack: p.stack,
+    context: p.context,
     bullets: p.bullets.map((b) => ({ id: b.id, text: b.text })),
   }));
 }

@@ -27,10 +27,11 @@ export interface DraftKnobs {
   bulletGap?: string;
   sectionGap?: string;
   projectGap?: string;
+  fontSize?: string;
 }
 
 /** The tightened knobs a hand tailor would reach for first. */
-export const TIGHT_KNOBS: Required<DraftKnobs> = {
+export const TIGHT_KNOBS: DraftKnobs = {
   leading: "0.40em",
   bulletGap: "5pt",
   sectionGap: "14pt",
@@ -44,6 +45,7 @@ function knobLines(knobs?: DraftKnobs): string {
   if (knobs.bulletGap) args.push(`  bullet-gap: ${knobs.bulletGap},`);
   if (knobs.sectionGap) args.push(`  section-gap: ${knobs.sectionGap},`);
   if (knobs.projectGap) args.push(`  project-gap: ${knobs.projectGap},`);
+  if (knobs.fontSize) args.push(`  font-size: ${knobs.fontSize},`);
   return args.length > 0 ? `${args.join("\n")}\n` : "";
 }
 

@@ -49,8 +49,60 @@ export function postChat(
   });
 }
 
+/** Longest silence allowed in a streamed reply, thinking included. */
+const SILENCE_MS = 30000;
+
+/** The answer from a streamed reply, without the thinking before it. */
+export async function readStream(body: ReadableStream<Uint8Array>): Promise<string> {
+  const decoder = new TextDecoder();
+  const reader = body.getReader();
+  let pending = "";
+  let answer = "";
+  let done = false;
+  const take = (line: string): void => {
+    if (!line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (data === "[DONE]") {
+      done = true;
+      return;
+    }
+    const part = JSON.parse(data) as {
+      choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+      error?: { message?: string };
+    };
+    if (part.error) throw new Error(part.error.message ?? "the model stopped with an error");
+    answer += part.choices?.[0]?.delta?.content ?? "";
+    if (part.choices?.[0]?.finish_reason) done = true;
+  };
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("the model went quiet")), SILENCE_MS);
+    });
+    try {
+      const chunk = await Promise.race([reader.read(), silence]);
+      if (chunk.done) break;
+      pending += decoder.decode(chunk.value, { stream: true });
+    } catch (err) {
+      void reader.cancel().catch(() => undefined);
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    lines.forEach(take);
+  }
+  take(pending);
+  if (!done) throw new Error("the reply was cut off");
+  return answer;
+}
+
 /**
  * Ask for a JSON object.
+ *
+ * `stream` reads the reply as it is written. Long answers need it: the local
+ * route gives up on an unstreamed one after two minutes and starts again.
  *
  * @returns the reply text and its parsed object
  * @throws on HTTP errors, timeouts, aborts, and replies that aren't JSON
@@ -59,7 +111,7 @@ export async function askJson(
   cfg: ModelConfig,
   system: string,
   user: string,
-  opts: { effort: Effort; timeoutMs: number; signal?: AbortSignal },
+  opts: { effort: Effort; timeoutMs: number; signal?: AbortSignal; stream?: boolean },
 ): Promise<{ content: string; json: Record<string, unknown> }> {
   const timeout = AbortSignal.timeout(opts.timeoutMs);
   const res = await postChat(
@@ -70,13 +122,19 @@ export async function askJson(
         { role: "user", content: user },
       ],
       response_format: { type: "json_object" },
+      ...(opts.stream ? { stream: true } : {}),
     },
     opts.effort,
     opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout,
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const reply = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const content = reply.choices?.[0]?.message?.content ?? "";
+  let content: string;
+  if (opts.stream && res.body) {
+    content = await readStream(res.body);
+  } else {
+    const reply = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    content = reply.choices?.[0]?.message?.content ?? "";
+  }
   const json: unknown = JSON.parse(
     content
       .replace(/^```(?:json)?/m, "")
