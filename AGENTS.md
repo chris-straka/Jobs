@@ -93,7 +93,9 @@ two or three printed lines.
 1. Who: open with the role, never a verb or "I". Sentences after it don't start
    with "Built a" either: that is how a bullet sounds.
 2. Three or four core skills this job needs.
-3. One or two real wins that the bullets below prove.
+3. What backs that up about Chris: how much they have built, or what they are used
+   to doing, proved by the bullets below. Every sentence describes the person.
+   One project's result ("a pipeline that matched…") belongs in its bullet.
 4. The value to this job, shown by which wins were chosen. Use the posting's
    names for skills, but not its sentences, job title, company, or city.
 
