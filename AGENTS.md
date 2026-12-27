@@ -53,8 +53,8 @@ When asked to tailor an application:
    (it's the starting point for every future application) and never edit
    `content/*.yml` just to fit one posting.
 3. Three levers, in order of leverage:
-   - `summary:` — override it with 2–3 lines echoing the posting's own language.
-     This is the highest-value edit. The default is generic.
+   - `summary:` — override it to fit the posting. This is the highest-value
+     edit; the default is generic. See "Writing a summary" below.
    - `skills:` — override with the same skills reordered so the posting's stack
      comes first.
    - `projects:` — defaults to the track's list in `content/defaults.yml`.
@@ -62,6 +62,32 @@ When asked to tailor an application:
      the posting's hardest requirement is first, with `bullets:` ids that match.
 4. Run `ja build <dir>`. It fails if the PDF is more than one page.
 5. Report which bullets you swapped in and why.
+
+## Writing a summary
+
+One to three tight sentences, in this order:
+
+1. **Who**: open with a role ("Software engineer focused on..."), never with a
+   verb like "Builds", and never in the first person.
+2. **Core skills** that matter for this posting, three or four of them.
+3. **One or two real wins**, with a number when a project has one. Say what was
+   built and what it proved. Most numbers come from tests or simulations, so
+   say so, and never let one read like results from a job.
+4. **The value to this role**, shown through the focus and the wins chosen.
+
+Leave out:
+
+- the job title, company, or city of the posting, and wanting the job
+- filler any applicant could write ("clean, scalable code", "eager to learn",
+  "pipelines that clean data and catch errors")
+- jargon from inside a project ("medallion", "content-addressed"). This goes
+  for bullets too.
+- anything Chris couldn't explain in an interview, or that the resume below it
+  doesn't back up
+
+New grads are often told to skip the summary, so it has to earn its space.
+Sources, read 2026-12-27: Duke Career Hub's page on summary statements, and
+the software engineer resume guides from Cornell, Simplify, and Blind.
 
 ## Hard rules
 
