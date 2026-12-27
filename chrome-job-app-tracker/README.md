@@ -19,7 +19,7 @@ Two parts, one thin and one doing the work:
   "Not a job" (see Not job postings), and it watches apply-button clicks to
   offer one-click "Mark applied". Save opens the form on the page itself; the
   toolbar button opens the same form (`popup.html`), and is the fallback on pages
-  that refuse to show it. The form (role, company, country, resume) fills itself
+  that refuse to show it. The form (role, company, country) fills itself
   in: simple rules at once, then the model corrects them a second or two later
   (`POST /api/read`). It shows a box for the posting text only when the page had
   none to read. It validates with Zod and POSTs to the local server. Any site could
@@ -131,9 +131,9 @@ bunx playwright install chromium   # once
 bun run --filter @jat/extension e2e
 ```
 
-Two specs in `packages/extension/e2e/`: the real content bundle extracts a
-fixture posting, and the real popup saves through a real server into a fixture
-repo (asserting the folder, `job.md`, and CSV row).
+Four tests, one per screen: the bar reads a posting and mutes a page or site,
+the save form opens on the page and fills itself in, a save through a real
+server writes the folder, `job.md` and CSV row, and LinkedIn's clutter hides.
 
 ## Progress page
 

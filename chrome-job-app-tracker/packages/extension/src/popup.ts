@@ -2,6 +2,7 @@ import {
   CaptureRequest,
   CaptureResponse,
   JobReadResponse,
+  type Track,
   PENDING_POSTING_KEY,
   PENDING_POSTING_TTL_MS,
   PendingPosting,
@@ -31,14 +32,8 @@ function show(text: string): void {
   el("status").textContent = text;
 }
 
-const TRACKS: Record<string, string> = { swe: "Software engineer", csa: "Systems analyst" };
-/** Two resumes, so the label that names one also switches to the other. */
-function setTrack(track: string): void {
-  const other = track === "swe" ? "csa" : "swe";
-  el("track").dataset.value = track;
-  el("track-name").textContent = `${TRACKS[track]} resume`;
-  el("track").title = `Switch to ${TRACKS[other]}`;
-}
+/** Which resume fits: never asked, only worked out. */
+let track: Track = "swe";
 
 function pickedCountry(): string {
   return document.querySelector<HTMLInputElement>("#region :checked")?.value ?? "";
@@ -53,7 +48,7 @@ function setCountry(code: string): void {
 }
 
 /** Set by the user, or stated in the page's own data: no guess replaces it. */
-const settled = { role: false, company: false, country: false, track: false };
+const settled = { role: false, company: false, country: false };
 let siteNames: string[] = [];
 /** The model's reading while it runs; Save waits for it. */
 let reading: Promise<void> | null = null;
@@ -101,7 +96,7 @@ async function fillFromModel(current: () => boolean): Promise<void> {
   if (job.title && !settled.role) role.value = job.title;
   if (job.company && !settled.company) company.value = job.company;
   updateTile();
-  if (job.track && !settled.track) setTrack(job.track);
+  if (job.track) track = job.track;
   // Neither resume header fits another country, so that one is asked.
   if (job.country && !settled.country) setCountry(job.country === "other" ? "" : job.country);
   modelRead = job.track !== null;
@@ -112,7 +107,7 @@ function detectChoices(): void {
   const role = (el("role") as HTMLTextAreaElement).value;
   const text = (el("description") as HTMLTextAreaElement).value;
   if (modelRead) return;
-  if (!settled.track) setTrack(detectTrack(role, text));
+  track = detectTrack(role, text);
   if (!settled.country) setCountry(guessRegion(prefilledTabUrl, `${role} ${text}`));
 }
 
@@ -778,7 +773,6 @@ async function save(): Promise<void> {
   }
   const role = (el("role") as HTMLInputElement).value.trim();
   const description = (el("description") as HTMLTextAreaElement).value;
-  const track = el("track").dataset.value;
   const parsed = CaptureRequest.safeParse({
     url: tabUrl,
     company: (el("company") as HTMLInputElement).value.trim(),
@@ -1016,10 +1010,6 @@ function init(): void {
     // Pasted or typed in: read it once it has settled.
     window.clearTimeout(pasteTimer);
     pasteTimer = window.setTimeout(readPosting, 800);
-  });
-  el("track").addEventListener("click", () => {
-    settled.track = true;
-    setTrack(el("track").dataset.value === "swe" ? "csa" : "swe");
   });
   for (const flag of document.querySelectorAll("#region input")) {
     flag.addEventListener("click", () => {
