@@ -1,0 +1,149 @@
+// ============================================================================
+// Resume renderer. Reads the master content library and renders a selection.
+//
+// Paths below are relative to THIS file, so they resolve no matter which
+// application folder imports it. Compile with --root pointing at the repo
+// root (bin/build.sh does this for you).
+// ============================================================================
+
+#let db-profile = yaml("../content/profile.yml")
+#let db-education = yaml("../content/education.yml")
+#let db-projects = yaml("../content/projects.yml")
+#let db-skills = yaml("../content/skills.yml")
+#let db-defaults = yaml("../content/defaults.yml")
+
+// ---- lookups (fail loudly on a bad id rather than silently dropping) -------
+
+#let find-project(id) = {
+  let hits = db-projects.projects.filter(p => p.id == id)
+  if hits.len() == 0 {
+    panic("Unknown project id: '" + id + "'. See content/projects.yml.")
+  }
+  hits.first()
+}
+
+#let find-bullet(proj, bid) = {
+  let hits = proj.bullets.filter(b => b.id == bid)
+  if hits.len() == 0 {
+    panic("Unknown bullet '" + bid + "' in project '" + proj.id + "'.")
+  }
+  hits.first().text
+}
+
+// `ja build` also compiles a copy with `--input shared=1` for the public
+// progress page: no header and no name in the PDF's metadata.
+#let shared = sys.inputs.at("shared", default: "") == "1"
+
+// ---- main renderer --------------------------------------------------------
+//
+// DENSITY KNOBS: when a resume spills onto page 2, turn these down before you
+// start cutting content. In rough order of what to try first:
+//   leading (0.40; was 0.45 until the swe starter spilled), bullet-gap,
+//   section-gap, font-size (12 -> 11)
+// Below 10pt font or 0.6in margin it starts to look cramped; cut a bullet
+// instead.
+
+#let resume(
+  track: "swe",
+  region: "ca", 
+  summary: auto, // auto = default for track; or pass a tailored string
+  skills: auto, // auto = default for track; or pass an array of lines
+  projects: auto,
+  font-size: 12pt,
+  leading: 0.40em,
+  section-gap: 17pt,
+  bullet-gap: 6pt,
+  project-gap: 13pt,
+  margin: 1in,
+  name-size: 19pt,
+  font: ("Charter", "Georgia", "Libertinus Serif", "New Computer Modern"),
+) = {
+  set document(
+    title: if shared { "Resume" } else { db-profile.name + " - Resume" },
+    author: if shared { () } else { db-profile.name },
+  )
+  set page(paper: "us-letter", margin: margin)
+  set text(font: font, size: font-size, lang: "en")
+  set par(leading: leading, justify: false)
+  set block(spacing: 0pt)
+  // tight: false so the gap BETWEEN bullets is larger than the gap between
+  // wrapped lines within one bullet — otherwise multi-line bullets blur together.
+  set list(marker: [•], indent: 0pt, body-indent: 6pt, spacing: bullet-gap, tight: false)
+
+  let small = font-size - 0.5pt
+
+  let section(title) = {
+    v(section-gap, weak: true)
+    text(size: small, weight: "bold")[#upper(title)]
+    v(3.5pt, weak: true)
+    line(length: 100%, stroke: 0.6pt)
+    v(6.5pt, weak: true)
+  }
+
+  // ---- header ----
+  if not shared {
+    align(center)[
+      #text(size: name-size, weight: "bold")[#db-profile.name]
+      #v(4pt, weak: true)
+      #text(size: small)[
+        #db-profile.locations.at(region, default: db-profile.locations.us)
+        | #link("mailto:" + db-profile.email)[#db-profile.email]
+        | #db-profile.phone
+      ]
+    ]
+
+    let auth = db-profile.work_auth.at(region, default: none)
+    if auth != none {
+      v(2pt, weak: true)
+      align(center)[#text(size: small)[#auth]]
+    }
+    v(4pt, weak: true)
+  }
+
+  // ---- summary ----
+  let summary-text = if summary == auto { db-profile.summaries.at(track) } else { summary }
+  if summary-text != none and summary-text != "" {
+    section("Summary")
+    summary-text
+  }
+
+  // ---- education ----
+  section("Education")
+  for e in db-education.entries {
+    block(width: 100%, below: 3.5pt)[
+      #text(weight: "bold")[#e.degree] | #e.school #h(1fr) #e.date
+    ]
+  }
+
+  // ---- skills ----
+  let skill-lines = if skills == auto { db-skills.at(track) } else { skills }
+  if skill-lines != none and skill-lines.len() > 0 {
+    section("Technical Skills")
+    for sl in skill-lines {
+      block(width: 100%, below: 2.5pt)[#sl]
+    }
+  }
+
+  // ---- projects ----
+  let project-sel = if projects == auto { db-defaults.at(track, default: ()) } else { projects }
+  if project-sel.len() > 0 {
+    section("Technical Systems Projects")
+    for (i, sel) in project-sel.enumerate() {
+      let p = find-project(sel.id)
+      let title = sel.at("label", default: p.name)
+      let ctx = sel.at("context", default: p.context)
+      let stack = sel.at("stack", default: none) // pass "" to hide, string to override
+
+      if i > 0 { v(project-gap, weak: true) }
+
+      block(width: 100%, below: 5.5pt)[
+        #text(weight: "bold")[#title]
+        #if stack == none and p.stack != "" [ #text(size: small)[| #p.stack] ]
+        #if stack != none and stack != "" [ #text(size: small)[| #stack] ]
+        #if ctx != none and ctx != "" [ #text(size: small)[| #ctx] ]
+      ]
+
+      list(..sel.bullets.map(b => [#find-bullet(p, b)]))
+    }
+  }
+}
