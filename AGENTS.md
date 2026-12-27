@@ -75,6 +75,9 @@ When asked to tailor an application:
   Chris live there. They bind the summary, skills, bullets, and notes equally —
   even when the posting's language invites the opposite. Echo the posting's
   stack, never its biography.
+- **Citizenship and work rights** are in `content/invariants.yml` too. Read it
+  before answering anything about visas, eligibility, or where Chris can work.
+  Keep the details there: this file is public.
 - **One page, always.** It's a deliberate constraint, not an accident.
 - Bullets are referenced by id, so a typo fix in `content/` propagates to all
   future resumes. Already-compiled PDFs stay frozen — that's intended.
