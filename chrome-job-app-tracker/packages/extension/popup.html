@@ -420,11 +420,40 @@
 
       /* The result: a line that says so, then the resume beside its notes. */
       .wide body {
-        width: 780px;
+        width: 800px;
+        height: 600px;
+        padding: 0;
       }
       .framed.wide body {
-        flex-direction: column;
         width: auto;
+        height: 100vh;
+      }
+      .wide main {
+        height: 100%;
+        padding: 0;
+      }
+      .wide :is(#li-clean, footer, #host-hint, #copy-row) {
+        display: none;
+      }
+      /* The paper runs edge to edge down the left; everything else is beside it. */
+      .wide #result {
+        display: grid;
+        grid-template:
+          "sheet head" auto
+          "sheet side" minmax(0, 1fr) / min(max(520px, 100vh * 8.5 / 11), 100vw - 300px) minmax(
+            0,
+            1fr
+          );
+        height: 100%;
+      }
+      .wide #result-body {
+        display: contents;
+      }
+      .wide #status {
+        position: fixed;
+        right: 20px;
+        bottom: 16px;
+        max-width: 320px;
       }
       #result-head {
         display: flex;
@@ -432,12 +461,8 @@
         gap: 10px;
       }
       .wide #result-head {
-        position: sticky;
-        top: 0;
-        z-index: 1;
-        margin: -20px -20px 0;
+        grid-area: head;
         padding: 16px 20px;
-        background: var(--bg);
       }
       #tick {
         display: grid;
@@ -489,31 +514,27 @@
         background: var(--panel);
         border-radius: 10px;
       }
-      #result-body {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(200px, 30%);
-        gap: 24px;
-        align-items: start;
-      }
-      #result-body:not(:has(#notes > *)) {
-        grid-template-columns: minmax(0, 700px);
-        justify-content: center;
+      #sheet {
+        grid-area: sheet;
+        overflow: auto;
+        background: #fff;
+        scrollbar-width: thin;
+        scrollbar-color: rgb(0 0 0 / 0.25) transparent;
       }
       #resume {
         display: block;
-        overflow: hidden;
-        border-radius: 8px;
         cursor: zoom-in;
       }
       #resume img {
         display: block;
         width: 100%;
       }
-      /* The notes or the editor, in view while the resume scrolls past. */
+      /* The notes or the editor. */
       aside {
-        position: sticky;
-        top: 68px;
-        min-width: 0;
+        grid-area: side;
+        padding: 0 20px 20px;
+        overflow: auto;
+        scrollbar-width: thin;
       }
       #page {
         position: relative;
@@ -536,7 +557,7 @@
         border: 0;
         border-radius: 3px;
         outline: 1.5px solid transparent;
-        outline-offset: 2px;
+        outline-offset: 1px;
         cursor: pointer;
         transition:
           background-color 0.12s ease,
@@ -547,12 +568,6 @@
       button.spot.on {
         background: rgb(240 160 32 / 0.16);
         outline-color: rgb(240 160 32 / 0.8);
-      }
-      #editor {
-        max-height: calc(100vh - 88px);
-        padding-right: 4px;
-        overflow: auto;
-        scrollbar-width: thin;
       }
       #editor .back {
         display: block;
@@ -641,36 +656,11 @@
         font-weight: 600;
         color: var(--muted);
       }
-      .tabs {
-        display: flex;
-        gap: 2px;
-        padding: 3px;
-        margin-bottom: 16px;
-        background: var(--panel);
-        border-radius: 10px;
-      }
-      .tabs button {
-        flex: 1;
-        min-width: 0;
-        padding: 6px 4px;
-        overflow: hidden;
-        font: inherit;
+      #notes h2 {
+        margin: 4px 0 12px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--muted);
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        background: none;
-        border: 0;
-        border-radius: 8px;
-        cursor: pointer;
-        transition: background-color 0.15s ease;
-      }
-      .tabs button:hover {
-        color: var(--fg);
-      }
-      .tabs button[aria-selected="true"] {
-        color: var(--fg);
-        background: var(--border);
       }
       #notes ul,
       #notes p {
@@ -689,9 +679,6 @@
       }
       #notes li::marker {
         color: var(--muted);
-      }
-      #notes strong {
-        font-weight: 600;
       }
       #result-actions {
         display: flex;
@@ -932,7 +919,9 @@
         <p id="build-line"></p>
         <pre id="build-output" hidden></pre>
         <div id="result-body" hidden>
-          <div id="page"><a id="resume" target="_blank" title="Open the PDF"></a></div>
+          <div id="sheet">
+            <div id="page"><a id="resume" target="_blank" title="Open the PDF"></a></div>
+          </div>
           <aside>
             <div id="notes"></div>
             <div id="editor" hidden></div>

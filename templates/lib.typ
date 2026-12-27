@@ -139,7 +139,8 @@
   } else { db-profile.summaries.at(track) }
   if summary-text != none and summary-text != "" {
     section(labels.summary)
-    [#h(0pt)#marked("summary", summary-text)]
+    // A block of its own, so its marks land on its edges as a bullet's do.
+    block(width: 100%, marked("summary", summary-text))
   }
 
   // ---- education ----

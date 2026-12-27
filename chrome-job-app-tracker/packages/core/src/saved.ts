@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { NoteSection } from "@jat/shared";
 import { RESUME_PDF, withToolPath } from "./build.js";
 
 /** The finished resume in an application folder, or null before a build. */
@@ -29,20 +28,22 @@ export function resumePicture(pdf: string): Buffer {
   return r.stdout;
 }
 
-/** The parts of notes.md with something in them; the template's empty ones are left out. */
-export function readNotes(root: string, folder: string): NoteSection[] {
+const POINTS_TITLE = "## From the posting";
+
+/** What the posting asks for, kept in notes.md; the applicant's own notes stay out. */
+export function readPoints(root: string, folder: string): string[] {
   const file = path.join(root, folder, "notes.md");
   if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8")
-    .split(/^## /m)
-    .slice(1)
-    .map((part) => {
-      const [title, ...body] = part.split("\n");
-      return {
-        // Older notes repeat the prompt's own explanation in the heading.
-        title: title.replace(/\s*\(.*$/, "").trim(),
-        text: body.join("\n").trim(),
-      };
-    })
-    .filter((s) => s.text !== "");
+  const [, part = ""] = readFileSync(file, "utf8").split(`${POINTS_TITLE}\n`);
+  return part
+    .split(/^## /m)[0]
+    .split("\n")
+    .filter((l) => l.startsWith("- "))
+    .map((l) => l.slice(2).trim());
+}
+
+export function savePoints(root: string, folder: string, points: string[]): void {
+  if (points.length === 0) return;
+  const text = points.map((p) => `- ${p}`).join("\n");
+  appendFileSync(path.join(root, folder, "notes.md"), `\n${POINTS_TITLE}\n${text}\n`);
 }

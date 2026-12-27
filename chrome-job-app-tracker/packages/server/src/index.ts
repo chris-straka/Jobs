@@ -28,11 +28,12 @@ import {
   parseFalsePositives,
   pushShare,
   readFalsePositives,
-  readNotes,
+  readPoints,
   readSavedDescription,
   removeApplication,
   resumePdfPath,
   resumePicture,
+  savePoints,
   setApplicationStatus,
   writeFalsePositives,
 } from "@jat/core";
@@ -41,7 +42,7 @@ import { autoDraftEnabled } from "./draft.js";
 import { changeResume, editOptions, rewordOptions } from "./edit.js";
 import { modelConfigFromEnv } from "./model.js";
 import { readJob } from "./read.js";
-import { type Choice, tailorNotes, tailorResume } from "./tailor.js";
+import { postingPoints, tailorResume } from "./tailor.js";
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 
@@ -71,15 +72,11 @@ export function idleTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   return n;
 }
 
-/** Adds the notes when they are ready; the resume is already usable without them. */
-function writeNotes(
-  root: string,
-  folder: string,
-  about: Choice & { region: string; description: string },
-): void {
+/** Adds the posting's points when they are ready; the resume doesn't wait for them. */
+function writePoints(root: string, folder: string, description: string): void {
   writingNotes.add(folder);
-  void tailorNotes({ root, ...about })
-    .then((notes) => appendFile(path.join(root, folder, "notes.md"), `\n${notes}\n`))
+  void postingPoints(description)
+    .then((points) => savePoints(root, folder, points))
     .catch((err: unknown) => {
       console.error(`notes failed for ${folder}:`, err instanceof Error ? err.message : err);
     })
@@ -179,7 +176,7 @@ function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerRes
   if (url.pathname === "/api/saved") {
     const saved: SavedResponse = {
       resume: pdf !== null,
-      notes: readNotes(root, folder.data),
+      points: readPoints(root, folder.data),
       writing: writingNotes.has(folder.data),
     };
     sendPrivate(res, "application/json", JSON.stringify(saved));
@@ -448,7 +445,7 @@ export function startServer(
                 );
                 build = made.build;
                 if (!build.ok) throw new Error(build.lines.join(" ").trim());
-                writeNotes(root, folder, { ...made.pick, region, description });
+                writePoints(root, folder, description);
               } catch (err) {
                 // All or nothing: a save without its tailored resume leaves no
                 // folder and no tracker row, so the next try starts clean.

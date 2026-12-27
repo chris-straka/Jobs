@@ -72,14 +72,13 @@ export const StatusRequest = z.object({
 export type StatusRequest = z.infer<typeof StatusRequest>;
 
 /** One heading of notes.md and the markdown under it. */
-export const NoteSection = z.object({ title: z.string(), text: z.string() });
-export type NoteSection = z.infer<typeof NoteSection>;
 
 /** What a saved application has to show. */
 export const SavedResponse = z.object({
   /** Whether there is a finished PDF. */
   resume: z.boolean(),
-  notes: z.array(NoteSection),
+  /** What the posting specifies, worth pointing out. */
+  points: z.array(z.string()),
   /** More notes are on their way. */
   writing: z.boolean().default(false),
 });

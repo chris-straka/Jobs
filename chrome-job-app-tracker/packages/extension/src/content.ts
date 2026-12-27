@@ -402,7 +402,12 @@ const FORM_CSS = `
     box-shadow: 0 0 0 1px rgb(127 127 127 / .22), 0 18px 60px rgb(0 0 0 / .38);
     transition: height .22s cubic-bezier(.2, .8, .2, 1), opacity .18s, transform .3s cubic-bezier(.3, 1.3, .5, 1);
   }
-  iframe.wide { width: min(1080px, calc(100vw - 32px)); }
+  /* As tall as the window allows, and wide enough for a whole letter page at
+     that height with the notes beside it. */
+  iframe.wide {
+    height: calc(100vh - 48px) !important;
+    width: min(max(520px, (100vh - 48px) * 8.5 / 11) + 380px, calc(100vw - 32px));
+  }
   iframe.ready { opacity: 1; transform: none; }
   @media (prefers-reduced-motion: reduce) { iframe { transition: none; } }
 `;

@@ -60,8 +60,9 @@ export function resumeSpots(root: string, typ: string): { side: number; spots: S
     .flatMap((start) => {
       const end = marks.find((m) => m.part === start.part && m.edge === "end");
       if (!end || start.page !== 1 || end.page !== 1) return [];
-      // An end mark sits on the last line's baseline; letters hang below it.
-      const bottom = (end.y + line * (1 - BASELINE)) / height;
+      // A start mark has room above the letters already; an end mark sits on
+      // the last baseline, with the tails of letters like "g" below it.
+      const bottom = (end.y + line * 0.2) / height;
       return [{ part: start.part, top: start.y / height, bottom }];
     });
   return { side, spots };

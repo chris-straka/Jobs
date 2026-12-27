@@ -24,7 +24,7 @@ Two parts, one thin and one doing the work:
   (`POST /api/read`). It shows a box for the posting text only when the page had
   none to read. It validates with Zod and POSTs to the local server. When the
   resume is done it widens to show it, and the notes fill in beside it a little
-  later, in three short tabs: Apply, Interview and Improve. Click the summary or
+  later: a short list of what the posting itself specifies, such as how to apply. Click the summary or
   a bullet on the resume to swap in other approved wording or reword it. Opening a saved posting shows the same. Any site could
   try to frame the form, so it stays blank without a one-time key that only the
   content script gets. Nothing in the browser writes files: browsers don't allow
@@ -203,7 +203,7 @@ applied; that takes about 0.3 s, and it stops itself after 3 idle hours. A serve
 started with `ja server` runs until you stop it.
 The popup shows a health dot plus copy buttons for both commands (the start
 command is built from the repo root the server reports, so it stays correct).
-Each save writes a tailored, one-page `resume.typ` and interview notes. The
+Each save writes a tailored, one-page `resume.typ` and notes from the posting. The
 model only chooses; every word on the resume comes from `content/`: bullets from
 `projects.yml`, skills from `skills.yml`, and the summary from `summaries.yml`,
 whose `backed_by` bullets always go on the page with it. Preferences the model

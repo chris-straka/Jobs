@@ -2,7 +2,6 @@ import {
   CaptureRequest,
   CaptureResponse,
   JobReadResponse,
-  type NoteSection,
   EditResponse,
   RewordResponse,
   SavedResponse,
@@ -545,55 +544,6 @@ async function prefill(): Promise<void> {
 }
 
 /** Opener link for a saved folder, shared by the result and saved states. */
-/** Notes are the model's markdown: lists and bold, put in as text only. */
-function renderNotes(sections: NoteSection[]): void {
-  const inline = (to: HTMLElement, text: string): HTMLElement => {
-    text.split(/\*\*(.+?)\*\*/).forEach((part, i) => {
-      const bold = i % 2 === 1;
-      const node = bold ? document.createElement("strong") : document.createTextNode("");
-      node.textContent = part.replace(/[*`]/g, "");
-      to.append(node);
-    });
-    return to;
-  };
-  const tabs = document.createElement("div");
-  tabs.className = "tabs";
-  tabs.setAttribute("role", "tablist");
-  const panel = document.createElement("div");
-  panel.id = "notes-panel";
-  panel.setAttribute("role", "tabpanel");
-  const pick = (chosen: HTMLElement, text: string): void => {
-    for (const tab of tabs.children) tab.setAttribute("aria-selected", String(tab === chosen));
-    panel.replaceChildren(...points(text));
-  };
-  const points = (text: string): HTMLElement[] => {
-    const out: HTMLElement[] = [];
-    for (const line of text.split("\n").filter((l) => l.trim())) {
-      const point = /^\s*(?:[-*]|\d+\.)\s+(.*)/.exec(line);
-      if (!point) {
-        out.push(inline(document.createElement("p"), line));
-        continue;
-      }
-      let list = out.at(-1);
-      if (list?.tagName !== "UL") out.push((list = document.createElement("ul")));
-      list.append(inline(document.createElement("li"), point[1]));
-    }
-    return out;
-  };
-  for (const { title, text } of sections) {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.textContent = title;
-    tab.title = title;
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-controls", panel.id);
-    tab.addEventListener("click", () => pick(tab, text));
-    tabs.append(tab);
-  }
-  el("notes").replaceChildren(...(sections.length > 0 ? [tabs, panel] : []));
-  if (sections.length > 0) pick(tabs.children[0] as HTMLElement, sections[0].text);
-}
-
 /**
  * The finished resume and its notes, loaded before anything is shown so the
  * view opens once at its full size.
@@ -605,10 +555,19 @@ let notesTimer: number | undefined;
 
 /** Shows the notes there are, and fills in the rest when they are written. */
 function showNotes(folder: string, saved: SavedResponse): void {
-  renderNotes(saved.notes);
+  const title = document.createElement("h2");
+  title.textContent = "From the posting";
+  const list = document.createElement("ul");
+  for (const point of saved.points) {
+    const item = document.createElement("li");
+    item.textContent = point;
+    list.append(item);
+  }
+  const some = saved.points.length > 0 || saved.writing;
+  el("notes").replaceChildren(...(some ? [title, list] : []));
   if (!saved.writing) return;
   const wait = document.createElement("p");
-  wait.textContent = "Writing notes…";
+  wait.textContent = "Reading the posting…";
   el("notes").append(wait);
   notesTimer = window.setTimeout(() => {
     fetch(`${serverBase()}/api/saved?folder=${encodeURIComponent(folder)}`, {
@@ -679,7 +638,7 @@ function openEditor(
     return node;
   };
   const isSummary = spot.part === "summary";
-  const back = make("button", "back", "‹ Notes");
+  const back = make("button", "back", "‹ Back");
   back.type = "button";
   back.addEventListener("click", closeEditor);
 
@@ -755,7 +714,7 @@ function openEditor(
   if (spot.proof) hint.before(make("p", "hint", "Your summary relies on this one."));
   el("notes").hidden = true;
   editor.hidden = false;
-  editor.scrollTop = 0;
+  document.querySelector("aside")!.scrollTop = 0;
 
   const run = (rewording = new AbortController());
   post("/api/reword", {}, run.signal)
@@ -770,7 +729,7 @@ function openEditor(
           choice(t, "", () => {
             box.value = t;
             changed();
-            editor.scrollTop = 0;
+            document.querySelector("aside")!.scrollTop = 0;
             save.focus();
           }),
         ),
@@ -828,6 +787,8 @@ async function showSaved(
   el("result").hidden = false;
   // The saved view replaces the status box — never both.
   show("");
+  // The wide view fills whatever frame it is in, so no resize tells the page.
+  if (framed) sendSize();
 }
 
 /**
@@ -1191,14 +1152,16 @@ function initFrame(): void {
 
 /** Tell the page how much room this takes, from now on. */
 function reportSize(): void {
+  new ResizeObserver(sendSize).observe(document.querySelector("main") as HTMLElement);
+}
+
+function sendSize(): void {
   const main = document.querySelector("main") as HTMLElement;
-  new ResizeObserver(() => {
-    tellPage({
-      jat: "size",
-      height: Math.ceil(main.getBoundingClientRect().height),
-      wide: document.documentElement.classList.contains("wide"),
-    });
-  }).observe(main);
+  tellPage({
+    jat: "size",
+    height: Math.ceil(main.getBoundingClientRect().height),
+    wide: document.documentElement.classList.contains("wide"),
+  });
 }
 
 document.addEventListener("DOMContentLoaded", () => {
