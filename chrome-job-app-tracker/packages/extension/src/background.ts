@@ -245,6 +245,7 @@ async function stashPendingPosting(url: string, posting: unknown): Promise<void>
     company?: unknown;
     names?: unknown;
     country?: unknown;
+    icon?: unknown;
   };
   const title = typeof p.title === "string" ? p.title : "";
   const description = typeof p.description === "string" ? p.description : "";
@@ -257,6 +258,7 @@ async function stashPendingPosting(url: string, posting: unknown): Promise<void>
     company: typeof p.company === "string" ? p.company : undefined,
     names: Array.isArray(p.names) ? p.names.filter((n) => typeof n === "string") : undefined,
     country: p.country,
+    icon: typeof p.icon === "string" ? p.icon : undefined,
     at: Date.now(),
   });
   if (!parsed.success) return;

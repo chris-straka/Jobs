@@ -6,6 +6,7 @@ import {
   countryFromPage,
   dropJunkLines,
   guessRegion,
+  isOwnSite,
   isJunkLine,
   pickDescription,
   pickTitle,
@@ -212,5 +213,16 @@ describe("countryFromPage", () => {
     expect(countryFromPage(job({ jobLocation: [at("GB"), at("United Kingdom")] }))).toBe("uk");
     const remote = { applicantLocationRequirements: { "@type": "Country", name: "Canada" } };
     expect(countryFromPage(job(remote))).toBe("ca");
+  });
+});
+
+describe("isOwnSite", () => {
+  it("knows an employer's site from a job board's", () => {
+    expect(isOwnSite("https://anovaexploration.com/careers", "Anova Exploration Corp.")).toBe(true);
+    expect(isOwnSite("https://careers.bp.co.uk/1", "BP plc")).toBe(true);
+    expect(isOwnSite("https://helloprima.com/jobs", "Prima")).toBe(true);
+    expect(isOwnSite("https://brightnetwork.co.uk/graduate-jobs/prima/1", "Prima")).toBe(false);
+    expect(isOwnSite("https://jobs.lever.co/acme/1", "Acme")).toBe(false);
+    expect(isOwnSite("https://acme.wd3.myworkdayjobs.com/1", "Acme")).toBe(false);
   });
 });

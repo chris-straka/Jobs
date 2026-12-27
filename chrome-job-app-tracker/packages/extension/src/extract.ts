@@ -376,12 +376,28 @@ export function countryFromPage(jsonLd: string[]): RegionCode | "" {
   return codes.size === 1 ? [...codes][0] : "";
 }
 
+/** Lowercase letters and digits only, so spellings of one name compare equal. */
+function squash(s: string): string {
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/** Whether a posting sits on the employer's own site, not a job board's. */
+export function isOwnSite(rawUrl: string, company: string): boolean {
+  if (!URL.canParse(rawUrl)) return false;
+  const labels = new URL(rawUrl).hostname.split(".").slice(0, -1);
+  if (labels.length > 1 && /^(co|com|org|net|ac|gov)$/.test(labels.at(-1)!)) labels.pop();
+  const site = squash(labels.at(-1) ?? "");
+  const name = squash(company.replace(/^the /i, ""));
+  if (!site || !name) return false;
+  const [short, long] = site.length < name.length ? [site, name] : [name, site];
+  return long.startsWith(short) || (short.length > 3 && long.includes(short));
+}
+
 /**
  * A URL only gives "anovaexploration"; the page spells it "Anova Exploration".
  * Takes the shortest page name that starts with the guess, else the guess.
  */
 export function respellCompany(guess: string, names: string[]): string {
-  const squash = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const g = squash(guess);
   if (!g) return "";
   const hit = names

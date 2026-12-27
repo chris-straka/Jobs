@@ -196,6 +196,26 @@ export interface Posting {
   names: string[];
   /** Where the job is, when the page's own data says. */
   country: RegionCode | "";
+  /** The site's own icon. */
+  icon: string;
+}
+
+/** The sharpest icon the page offers, else the address browsers try. */
+function siteIcon(): string {
+  const size = (link: HTMLLinkElement): number => {
+    if (/svg/.test(link.type) || /\.svg(\?|$)/.test(link.href)) return 1000;
+    const stated = Number.parseInt(link.getAttribute("sizes") ?? "", 10);
+    return stated || (link.rel.includes("apple") ? 180 : 16);
+  };
+  // The tile behind it is white, which an icon meant for dark tabs may be too.
+  const best = [
+    ...document.querySelectorAll<HTMLLinkElement>(
+      'link[rel~="icon" i][href], link[rel="apple-touch-icon" i][href]',
+    ),
+  ]
+    .filter((link) => !link.media.includes("dark"))
+    .sort((a, b) => size(b) - size(a))[0];
+  return best?.href || new URL("/favicon.ico", location.href).href;
 }
 
 /**
@@ -230,6 +250,7 @@ export function readPosting(): Posting {
     description: pickDescription(document.title, candidates),
     company: companyFromPage(jsonLd(), document.title, location.href),
     country: countryFromPage(jsonLd()),
+    icon: siteIcon(),
     names: [
       document.querySelector("meta[property='og:site_name']")?.getAttribute("content") ?? "",
       ...document.title.split(/\s+[|\-–—]\s+/),
@@ -526,6 +547,7 @@ function reminderPill(mode: PillMode): void {
             company: posting.company,
             names: posting.names,
             country: posting.country,
+            icon: posting.icon,
           },
         })
         .then((r: unknown) => {

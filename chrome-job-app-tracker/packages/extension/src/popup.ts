@@ -11,7 +11,7 @@ import {
 } from "@jat/shared";
 import { guessCompany } from "@jat/shared";
 import { FORM_KEY, type FormMessage } from "./form-frame.js";
-import { detectTrack, guessRegion, respellCompany, samePostingText } from "./extract.js";
+import { detectTrack, guessRegion, isOwnSite, respellCompany, samePostingText } from "./extract.js";
 import {
   LINKEDIN_CLEAN_GROUPS,
   LINKEDIN_CLEAN_KEY,
@@ -63,11 +63,8 @@ let modelRead = false;
 function readPosting(): void {
   if ((el("description") as HTMLTextAreaElement).value.trim() === "") return;
   const turn = ++readings;
-  el("capture-form").classList.add("reading");
   reading = fillFromModel(() => turn === readings).finally(() => {
-    if (turn !== readings) return;
-    reading = null;
-    el("capture-form").classList.remove("reading");
+    if (turn === readings) reading = null;
   });
 }
 
@@ -122,7 +119,25 @@ function placeClose(row: "save-row" | "result-actions" | "empty-state"): void {
   el(row).append(close);
 }
 
-/** The company's initial, on a colour of its own. */
+/** The page's icon, once it has loaded. */
+let siteIcon: HTMLImageElement | null = null;
+
+function loadIcon(src: string): void {
+  siteIcon = null;
+  if (!src) return;
+  const img = new Image();
+  img.alt = "";
+  img.src = src;
+  img.decode().then(
+    () => {
+      siteIcon = img;
+      updateTile();
+    },
+    () => {}, // no such icon — the initial stays
+  );
+}
+
+/** The company's icon on its own site, else its initial on a colour of its own. */
 function updateTile(): void {
   const name = (el("company") as HTMLInputElement).value.trim();
   // Teal to violet: every one of them sits well beside the amber.
@@ -130,7 +145,9 @@ function updateTile(): void {
   for (const c of name.toLowerCase()) hash = (hash * 31 + (c.codePointAt(0) ?? 0)) % 997;
   const hue = 175 + (hash % 90);
   const tile = el("tile");
-  tile.textContent = [...name][0]?.toUpperCase() ?? "?";
+  const icon = isOwnSite(prefilledTabUrl, name) ? siteIcon : null;
+  tile.classList.toggle("icon", icon !== null);
+  tile.replaceChildren(icon ?? [...name][0]?.toUpperCase() ?? "?");
   tile.style.setProperty("--hue", String(hue));
 }
 
@@ -427,6 +444,7 @@ async function prefill(): Promise<void> {
   let company = "";
   let names: string[] = [];
   let country = "";
+  let icon = "";
   if (stash && (!tabUrl || tabUrl === stash.url)) {
     tabUrl = stash.url;
     title = stash.title;
@@ -434,6 +452,7 @@ async function prefill(): Promise<void> {
     company = stash.company ?? "";
     names = stash.names ?? [];
     country = stash.country ?? "";
+    icon = stash.icon ?? "";
     try {
       await chrome.storage.session.remove([PENDING_POSTING_KEY]);
     } catch {
@@ -449,6 +468,7 @@ async function prefill(): Promise<void> {
           company?: string;
           names?: string[];
           country?: string;
+          icon?: string;
         };
       };
       if (res?.ok && res.posting) {
@@ -457,6 +477,7 @@ async function prefill(): Promise<void> {
         company = res.posting.company ?? "";
         names = res.posting.names ?? [];
         country = res.posting.country ?? "";
+        icon = res.posting.icon ?? "";
       }
     } catch {
       // content script not on this page — user pastes manually
@@ -465,6 +486,7 @@ async function prefill(): Promise<void> {
   prefilledTabUrl = tabUrl;
   (el("company") as HTMLInputElement).value =
     company || respellCompany(guessCompany(tabUrl), names);
+  loadIcon(icon);
   updateTile();
   el("li-clean").hidden = !URL.canParse(tabUrl) || !isLinkedInHost(new URL(tabUrl).hostname);
   (el("role") as HTMLInputElement).value = title;
