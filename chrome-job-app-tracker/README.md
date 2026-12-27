@@ -128,23 +128,14 @@ wherever the folder lives.
 Useful scripts (from `chrome-job-app-tracker/`):
 
 ```bash
-bun run test       # bun test across all packages
-bun run typecheck  # tsc --noEmit per package (Bun strips types; it never checks them)
-bun run build      # typecheck + bundle the extension to packages/extension/dist
-bun run lint       # eslint
+bun run check      # types, then the tests
+bun run build      # bundle the extension to packages/extension/dist
 bun run format     # prettier --write
 ```
 
-Browser end-to-end (needs one download, then runs headless):
-
-```bash
-bunx playwright install chromium   # once
-bun run --filter @jat/extension e2e
-```
-
-Four tests, one per screen: the bar reads a posting and mutes a page or site,
-the save form opens on the page and fills itself in, a save through a real
-server writes the folder, `job.md` and CSV row, and LinkedIn's clutter hides.
+There are ten tests on purpose. They cover only what would hurt: losing or
+half-saving an application, a resume that isn't one page of approved bullets,
+and private details reaching the public progress page.
 
 ## Progress page
 

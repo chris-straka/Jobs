@@ -132,12 +132,14 @@ Adding a bullet means dropping one, or turning the knobs down.
 ## Publishing
 
 This repo is public at github.com/chris-straka/Jobs. When a task is done
-and its gates pass, commit and push to `origin/main` without asking —
+and `bun run check` passes, commit and push to `origin/main` without asking —
 don't leave work uncommitted for review.
 
 - Push only `main`. Never push `backup/pre-scrub` (it holds pre-scrub
   private data); the remote's push refspec already restricts plain pushes
   to `main`, so don't override it.
+- Keep checks few. Add a test only when a bug could lose an application, break
+  the one-page or approved-bullets rule, or leak private details.
 - Never force-push without asking.
 - Never commit anything under the gitignored private paths
   (`applications/`, `applications.csv`, `content/`, `generic/`, `docs/`, `.agents/`,

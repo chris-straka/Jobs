@@ -6,16 +6,13 @@
   "scripts": {
     "build": "bun scripts/build.mjs && bun scripts/stamp-root.mjs",
     "dev": "bun build src/content.ts src/popup.ts src/background.ts src/dashboard.ts src/linkedin-early.ts --outdir=dist --format=iife --minify --watch",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "bun test src",
-    "e2e": "bun run build && playwright test"
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@jat/shared": "^0.1.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0",
     "@types/chrome": "^0.0.280"
   }
 }

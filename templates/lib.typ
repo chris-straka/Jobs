@@ -167,7 +167,7 @@
       let p = find-project(sel.id)
       let words = if tr != none { tr.projects.at(sel.id) } else { p }
       let title = sel.at("label", default: words.name)
-      let ctx = sel.at("context", default: words.context)
+      let ctx = sel.at("context", default: words.at("context", default: none))
       let stack = sel.at("stack", default: none) // pass "" to hide, string to override
 
       if i > 0 { v(project-gap, weak: true) }

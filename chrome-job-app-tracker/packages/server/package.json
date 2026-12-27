@@ -12,8 +12,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "bun src/index.ts",
     "dev": "bun --watch src/index.ts",
-    "probe": "bun src/probe.ts",
-    "test": "bun test"
+    "probe": "bun src/probe.ts"
   },
   "dependencies": {
     "@jat/core": "^0.1.0",
