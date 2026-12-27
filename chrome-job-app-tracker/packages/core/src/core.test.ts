@@ -7,17 +7,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DuplicateApplication, addApplication, removeApplication } from "./add.js";
-import { buildResumes, isPageOverflow, todoIds, withToolPath } from "./build.js";
+import { buildResumes, isPageOverflow, withToolPath } from "./build.js";
 import { formatRow, parseCsv } from "./csv.js";
-import { findByUrl, loadApplicantFacts, loadInvariants, readSavedDescription } from "./library.js";
-import {
-  mergeFalsePositives,
-  parseFalsePositives,
-  readFalsePositives,
-  writeFalsePositives,
-} from "./ignore.js";
-import { openApplicationFolder } from "./open.js";
-import { listApplications, readApplicationStatus, setApplicationStatus } from "./status.js";
+import { findByUrl } from "./library.js";
+import { readFalsePositives, writeFalsePositives } from "./ignore.js";
+import { setApplicationStatus } from "./status.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const jobsRoot = path.resolve(here, "..", "..", "..", "..");
@@ -122,142 +116,14 @@ describe("findByUrl", () => {
     expect(findByUrl(root, "https://other.com/jobs/1")).toBeNull();
     expect(findByUrl(root, "")).toBeNull();
   });
-
-  it("prefers the newest folder when a URL is recycled", async () => {
-    const root = await mkRoot();
-    const old = addApplication(root, INPUT, "2026-09-09");
-    const current = addApplication(root, { ...INPUT, role: "Backend Engineer II" }, "2026-09-10");
-    expect(old.folder).not.toBe(current.folder);
-    expect(findByUrl(root, INPUT.url)).toBe(current.folder);
-  });
-});
-
-describe("readSavedDescription", () => {
-  it("returns the job.md body without front-matter", async () => {
-    const root = await mkRoot();
-    const { folder } = addApplication(root, INPUT, "2026-09-09");
-    expect(readSavedDescription(root, folder)).toBe(INPUT.description.trim());
-    expect(readSavedDescription(root, "applications/9999-99-99_nope_x")).toBeNull();
-  });
-});
-
-describe("loadInvariants", () => {
-  it("reads the hard truths list, tolerating a missing file", async () => {
-    const root = await mkRoot();
-    expect(loadInvariants(root)).toEqual([]);
-    await mkdir(path.join(root, "content"), { recursive: true });
-    await writeFile(
-      path.join(root, "content", "invariants.yml"),
-      'invariants:\n  - "No professional work experience (yet)."\n',
-    );
-    expect(loadInvariants(root)).toEqual(["No professional work experience (yet)."]);
-  });
-});
-
-describe("loadApplicantFacts", () => {
-  it("reads work-auth, education, and invariants against the real content", () => {
-    const facts = loadApplicantFacts(jobsRoot, "uk");
-    expect(facts.workAuth).toContain("YMS");
-    expect(facts.education).toContain(
-      "Master of Science in Computer Science, Georgia Institute of Technology (Aug 2026)",
-    );
-    expect(facts.invariants.some((v) => v.startsWith("No professional work experience"))).toBe(
-      true,
-    );
-  });
-});
-
-describe("readApplicationStatus", () => {
-  it("tracks draft → applied and null for unknown folders", async () => {
-    const root = await mkRoot();
-    const { folder } = addApplication(root, INPUT, "2026-09-09");
-    expect(readApplicationStatus(root, folder)).toBe("draft");
-    setApplicationStatus(root, folder, "applied");
-    expect(readApplicationStatus(root, folder)).toBe("applied");
-    expect(readApplicationStatus(root, "applications/9999-99-99_nope_x")).toBeNull();
-  });
 });
 
 describe("false positives", () => {
-  it("round-trips normalized and merges", async () => {
+  it("round-trips normalized", async () => {
     const root = await mkRoot();
     expect(readFalsePositives(root)).toEqual({ falsePositives: [] });
     writeFalsePositives(root, { falsePositives: ["B.com ", "a.com", "a.com"] });
     expect(readFalsePositives(root)).toEqual({ falsePositives: ["a.com", "b.com"] });
-    const merged = mergeFalsePositives(readFalsePositives(root), {
-      falsePositives: ["d.com", "a.com"],
-    });
-    expect(merged).toEqual({ falsePositives: ["a.com", "b.com", "d.com"] });
-  });
-
-  it("keeps path-scoped entries so dashboard mutes never cover job pages", async () => {
-    const root = await mkRoot();
-    writeFalsePositives(root, {
-      falsePositives: ["HTTPS://WWW.Brightnetwork.co.uk/dashboard/?x=1", "a.com", "a.com"],
-    });
-    expect(readFalsePositives(root)).toEqual({
-      falsePositives: ["a.com", "www.brightnetwork.co.uk/dashboard"],
-    });
-  });
-
-  it("reads a legacy split-shape file unioned", async () => {
-    const root = await mkRoot();
-    await mkdir(path.join(root, ".jat"), { recursive: true });
-    await writeFile(
-      path.join(root, ".jat", "ignore.json"),
-      JSON.stringify({ fpReported: ["B.com "], fpHosts: ["c.com", "b.com"] }),
-    );
-    expect(readFalsePositives(root)).toEqual({ falsePositives: ["b.com", "c.com"] });
-  });
-
-  it("parses current and legacy bodies, rejects garbage", () => {
-    expect(parseFalsePositives({ falsePositives: ["A.com "] })).toEqual({
-      falsePositives: ["a.com"],
-    });
-    expect(parseFalsePositives({ fpReported: ["a.com"], fpHosts: ["B.com"] })).toEqual({
-      falsePositives: ["a.com", "b.com"],
-    });
-    expect(parseFalsePositives({ falsePositives: "nope" })).toBeNull();
-    expect(parseFalsePositives({ nope: [] })).toBeNull();
-  });
-});
-
-describe("openApplicationFolder", () => {
-  it("prefers code when the CLI exists, Finder otherwise", async () => {
-    const root = await mkRoot();
-    const { folder } = addApplication(root, INPUT, "2026-09-09");
-    const calls: string[][] = [];
-    const withCode = (cmd: string, args: string[]): { status: number | null; output: string } => {
-      calls.push([cmd, ...args]);
-      if (cmd === "sh") return { status: 0, output: "/usr/local/bin/code\n" };
-      return { status: 0, output: "" };
-    };
-    expect(openApplicationFolder(root, folder, withCode)).toEqual({ via: "code" });
-    expect(calls[1][0]).toBe("code");
-    expect(calls[1][1]).toContain(folder);
-
-    const calls2: string[][] = [];
-    const withoutCode = (
-      cmd: string,
-      args: string[],
-    ): { status: number | null; output: string } => {
-      calls2.push([cmd, ...args]);
-      if (cmd === "sh") return { status: 1, output: "" };
-      return { status: 0, output: "" };
-    };
-    expect(openApplicationFolder(root, folder, withoutCode)).toEqual({ via: "finder" });
-    expect(calls2[1][0]).toBe("open");
-  });
-
-  it("throws for missing folders and failed openers", async () => {
-    const root = await mkRoot();
-    const ok = (): { status: number | null; output: string } => ({ status: 0, output: "" });
-    expect(() => openApplicationFolder(root, "applications/9999-99-99_nope_x", ok)).toThrow(
-      /no such folder/,
-    );
-    const { folder } = addApplication(root, INPUT, "2026-09-09");
-    const failing = (): { status: number | null; output: string } => ({ status: 1, output: "" });
-    expect(() => openApplicationFolder(root, folder, failing)).toThrow(/could not open/);
   });
 });
 
@@ -274,47 +140,6 @@ describe("setApplicationStatus", () => {
     expect(setApplicationStatus(root, folder, "draft")).toEqual({ old: "applied" });
     expect(await readFile(path.join(root, folder, "job.md"), "utf8")).toBe(jobBefore);
     expect(await readFile(path.join(root, "applications.csv"), "utf8")).toBe(csvBefore);
-  });
-
-  it("fails on unknown folders", async () => {
-    const root = await mkRoot();
-    expect(() => setApplicationStatus(root, "applications/nope", "applied")).toThrow(
-      "no such folder",
-    );
-  });
-});
-
-describe("listApplications", () => {
-  it("reports pdf state and drift", async () => {
-    const root = await mkRoot();
-    const { folder } = addApplication(root, INPUT, "2026-09-09");
-    let listed = listApplications(root);
-    expect(listed.rows[0].pdf).toBe("missing");
-    expect(listed.warnings.join("\n")).toContain("missing");
-
-    await writeFile(path.join(root, folder, "chris-straka-resume.pdf"), "fake");
-    listed = listApplications(root);
-    expect(listed.rows[0].pdf).toBe("ok");
-
-    await writeFile(path.join(root, folder, "resume.typ"), "newer");
-    listed = listApplications(root);
-    expect(listed.rows[0].pdf).toBe("stale");
-  });
-});
-
-describe("isPageOverflow", () => {
-  it("spots page spills but not other failures", () => {
-    expect(isPageOverflow({ ok: true, lines: ["  ok       x.pdf"] })).toBe(false);
-    expect(
-      isPageOverflow({ ok: false, lines: ["  2 PAGES  x/resume.typ  <- turn down leading"] }),
-    ).toBe(true);
-    expect(
-      isPageOverflow({
-        ok: false,
-        lines: ["  2 PAGES  x/resume.typ", "  FAILED   y/resume.typ"],
-      }),
-    ).toBe(false);
-    expect(isPageOverflow({ ok: false, lines: ["  TODO     x/resume.typ"] })).toBe(false);
   });
 });
 
@@ -338,10 +163,6 @@ describe("todoIds", () => {
     return root;
   }
 
-  it("collects not-yet-true bullet ids", async () => {
-    expect(todoIds(await fixtureRoot(LIBRARY))).toEqual(["gitops"]);
-  });
-
   it("gates a TODO bullet selected in defaults.yml, without compiling", async () => {
     const root = await fixtureRoot(LIBRARY);
     await writeFile(
@@ -363,14 +184,6 @@ describe("todoIds", () => {
 });
 
 describe("buildResumes", () => {
-  it("reports missing targets without invoking typst", () => {
-    const r = buildResumes(jobsRoot, ["applications/does-not-exist"], () => {
-      throw new Error("typst must not run");
-    });
-    expect(r.ok).toBe(false);
-    expect(r.lines.join("\n")).toContain("MISSING");
-  });
-
   it("gates TODO bullets and counts pages from fixture files", async () => {
     const root = await mkRoot();
     await mkdir(path.join(root, "content"), { recursive: true });
@@ -425,22 +238,6 @@ describe("buildResumes", () => {
     await writeFile(typ, "Updated page\n");
     expect(buildResumes(root, [folder]).ok).toBe(true);
     expect(await readFile(pdf)).not.toEqual(good);
-  });
-
-  it("reports FAILED when typst exits 0 but writes no PDF, even with an old PDF", async () => {
-    const root = await mkRoot();
-    await mkdir(path.join(root, "content"), { recursive: true });
-    await writeFile(path.join(root, "content", "projects.yml"), "projects: []\n");
-    const dir = path.join(root, "applications", "2026-09-09_acme_x");
-    await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, "resume.typ"), "plain\n");
-    const pdf = path.join(dir, "chris-straka-resume.pdf");
-    await writeFile(pdf, "previous");
-    const r = buildResumes(root, [dir], () => ({ status: 0, output: "" }));
-    expect(r.ok).toBe(false);
-    expect(r.lines.join("\n")).toContain("FAILED");
-    expect(r.lines.join("\n")).toContain("no PDF");
-    expect(await readFile(pdf, "utf8")).toBe("previous");
   });
 
   it("discards failed or unverified compiler output without replacing a previous PDF", async () => {

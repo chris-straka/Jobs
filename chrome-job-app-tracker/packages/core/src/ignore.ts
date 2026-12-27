@@ -1,10 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import {
-  FalsePositives,
-  normalizeFalsePositiveEntries,
-  normalizeFalsePositiveEntry,
-} from "@jat/shared";
+import { FalsePositives, normalizeFalsePositiveEntries } from "@jat/shared";
 import { writeFileSafely } from "./write.js";
 
 const IGNORE_DIR = ".jat";
@@ -23,17 +19,8 @@ export function normalizeHosts(hosts: unknown): string[] {
   return normalizeFalsePositiveEntries(hosts);
 }
 
-/** Normalize one entry: bare host or `host/path`, null when unreadable. */
-export function normalizeEntry(raw: unknown): string | null {
-  return normalizeFalsePositiveEntry(raw);
-}
-
 export function normalizeFalsePositives(list: FalsePositives): FalsePositives {
   return { falsePositives: normalizeHosts(list.falsePositives) };
-}
-
-export function mergeFalsePositives(a: FalsePositives, b: FalsePositives): FalsePositives {
-  return normalizeFalsePositives({ falsePositives: [...a.falsePositives, ...b.falsePositives] });
 }
 
 /**

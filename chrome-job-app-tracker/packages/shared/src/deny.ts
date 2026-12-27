@@ -125,21 +125,6 @@ export function isDenied(host: string, denyList: readonly string[], path = "/"):
 }
 
 /**
- * URL form of {@link isDenied}. Unparseable and non-http(s) URLs are never
- * denied.
- */
-export function isDeniedUrl(rawUrl: string, denyList: readonly string[]): boolean {
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  return isDenied(url.hostname, denyList, url.pathname);
-}
-
-/**
  * The entry that mutes the whole site a page is on. It starts at the page's
  * own host, not the registered domain: `acme.github.io` must not take every
  * other `github.io` site with it.

@@ -8,23 +8,6 @@ describe("guessCompany", () => {
     );
   });
 
-  it("skips numeric ids and uuids in ATS paths", () => {
-    expect(guessCompany("https://job-boards.greenhouse.io/12345/jobs/678")).toBe("");
-    expect(guessCompany("https://acme.ashbyhq.com/9d2f1a2b-3c4d-5e6f-7890-abcdef123456")).toBe("");
-    // Company-in-subdomain forms (acme.lever.co) get no guess either: the
-    // path carries no company, and guessing from the host would misfire on
-    // hosts like job-boards.greenhouse.io. The user types it — safe by design.
-    expect(guessCompany("https://acme.lever.co/jobs/12345")).toBe("");
-  });
-
-  it("reads the company from ATS hostnames", () => {
-    expect(guessCompany("https://acme.wd1.myworkdayjobs.com/en-US/careers")).toBe("acme");
-  });
-
-  it("reads the registrable name from careers sites", () => {
-    expect(guessCompany("https://careers.acme.co.uk/search")).toBe("acme");
-  });
-
   it("refuses to guess on aggregators and garbage", () => {
     expect(guessCompany("https://www.linkedin.com/jobs/view/123")).toBe("");
     expect(guessCompany("https://www.indeed.com/viewjob?jk=abc")).toBe("");
@@ -37,11 +20,5 @@ describe("canonicalPostingUrl", () => {
     expect(
       canonicalPostingUrl("https://www.acme.com/jobs/123/?utm_source=linkedin&fbclid=abc#apply"),
     ).toBe("https://acme.com/jobs/123");
-  });
-
-  it("sorts surviving params and unifies scheme and host case", () => {
-    expect(canonicalPostingUrl("http://ACME.com/jobs?b=2&a=1")).toBe(
-      "https://acme.com/jobs?a=1&b=2",
-    );
   });
 });

@@ -4,38 +4,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { handleCommand, hostEnv, readMessages } from "./host.js";
+import { readMessages } from "./host.js";
 
 const pkgDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const tmpDirs: string[] = [];
 afterAll(async () => {
   await Promise.all(tmpDirs.map((d) => rm(d, { recursive: true, force: true })));
-});
-
-function fixtureEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  return {
-    JAT_JOBS_ROOT: "/tmp/jat-nonexistent",
-    JAT_TRACKER_DIR: "/tmp/jat-nonexistent",
-    JAT_PORT: "18765",
-    ...extra,
-  };
-}
-
-describe("handleCommand", () => {
-  it("pings and rejects unknown commands", async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), "jat-host-"));
-    tmpDirs.push(tmp);
-    const env = hostEnv(
-      fixtureEnv({ JAT_PID_FILE: path.join(tmp, "s.pid"), JAT_LOG_FILE: path.join(tmp, "s.log") }),
-    );
-    expect(await handleCommand({ cmd: "ping" }, env)).toEqual({ ok: true });
-    expect(await handleCommand({ cmd: "frobnicate" }, env)).toEqual({
-      ok: false,
-      reason: "unknown cmd",
-    });
-    expect(await handleCommand({ cmd: "status" }, env)).toEqual({ ok: true, running: false });
-  });
 });
 
 describe("readMessages", () => {

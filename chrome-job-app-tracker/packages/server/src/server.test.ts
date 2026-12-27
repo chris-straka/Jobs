@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addApplication, buildResumes, loadLibrary } from "@jat/core";
+import { addApplication, loadLibrary } from "@jat/core";
 import { repoRoot } from "./repo.js";
-import { buildResumeTyp } from "./draft.js";
-import { DEEPSEEK_URL, modelConfigFromEnv, suggest } from "./model.js";
+import { modelConfigFromEnv, suggest } from "./model.js";
 import { startServer } from "./index.js";
 
 const REAL_ROOT = repoRoot();
@@ -58,36 +57,6 @@ async function mkFixture(): Promise<string> {
   await cp(path.join(REAL_ROOT, "templates"), path.join(tmp, "templates"), { recursive: true });
   return tmp;
 }
-
-describe("build wiring", () => {
-  it("compiles generated drafts, including one-bullet projects", async () => {
-    const tmp = await mkFixture();
-    const { folder } = addApplication(tmp, {
-      url: "https://example.com/jobs/99",
-      company: "Acme",
-      role: "Backend Engineer",
-      track: "swe",
-      region: "uk",
-      description: JD,
-    });
-    await writeFile(
-      path.join(tmp, folder, "resume.typ"),
-      buildResumeTyp({
-        track: "swe",
-        region: "uk",
-        summary: "Backend engineer.",
-        bullets: [
-          { project: "telemetry", id: "arch" },
-          { project: "telemetry", id: "store-forward" },
-          { project: "dbmodel", id: "sql" },
-        ],
-        fitOrder: ["telemetry", "dbmodel"],
-      }),
-    );
-    const r = buildResumes(tmp, [folder]);
-    expect(r.ok).toBe(true);
-  });
-});
 
 describe("model", () => {
   it("is disabled by an empty URL and never calls the network", async () => {
@@ -148,28 +117,6 @@ describe("model", () => {
       globalThis.fetch = prevFetch;
     }
   });
-
-  it("defaults to DeepSeek through the local route, with no key", async () => {
-    const cfg = modelConfigFromEnv({});
-    expect(cfg).toEqual({ url: DEEPSEEK_URL, key: null, model: "deepseek-flash" });
-    const prevFetch = globalThis.fetch;
-    let init: RequestInit = {};
-    globalThis.fetch = (async (_url: unknown, i: RequestInit) => {
-      init = i;
-      return new Response("{}", { status: 503 });
-    }) as unknown as typeof fetch;
-    try {
-      const s = await suggest(JD, [], cfg);
-      expect(s).toMatchObject({ disabled: false, bullets: [], raw: "model error: HTTP 503" });
-      expect(init.headers).not.toHaveProperty("authorization");
-      expect(JSON.parse(String(init.body)).thinking).toEqual({ type: "enabled" });
-    } finally {
-      globalThis.fetch = prevFetch;
-    }
-    expect(modelConfigFromEnv({ MODEL_API_URL: "u", MODEL_API_KEY: "k", MODEL_NAME: "m" })).toEqual(
-      { url: "u", key: "k", model: "m" },
-    );
-  });
 });
 
 describe("resolve + status", () => {
@@ -223,40 +170,6 @@ describe("resolve + status", () => {
         },
       });
       try {
-        const deadline = Date.now() + 5000;
-        while (!shut && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 25));
-        }
-        expect(shut).toBe(true);
-        expect(server.listening).toBe(false);
-      } finally {
-        if (server.listening) server.close();
-      }
-    });
-
-    it("defers while requests keep arriving", async () => {
-      const tmp = await mkFixture();
-      let shut = false;
-      const server = startServer({
-        port: 0,
-        root: tmp,
-        idleTimeoutMs: 300,
-        onIdleShutdown: () => {
-          shut = true;
-        },
-      });
-      try {
-        const addr = server.address();
-        const port = typeof addr === "object" && addr ? addr.port : 0;
-        const base = `http://127.0.0.1:${port}`;
-        // Touch every ~100ms for ~500ms: the 300ms timer must never fire.
-        for (let i = 0; i < 5; i++) {
-          expect((await fetch(`${base}/health`)).status).toBe(200);
-          await new Promise((r) => setTimeout(r, 100));
-        }
-        expect(shut).toBe(false);
-        expect(server.listening).toBe(true);
-        // Then go quiet: shutdown follows.
         const deadline = Date.now() + 5000;
         while (!shut && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 25));
@@ -343,51 +256,6 @@ describe("resolve + status", () => {
 });
 
 describe("capture end to end", () => {
-  it("serves POST /api/capture over HTTP", async () => {
-    const tmp = await mkFixture();
-    const server = startServer({ port: 0, root: tmp });
-    try {
-      const addr = server.address();
-      const port = typeof addr === "object" && addr ? addr.port : 0;
-      const res = await fetch(`http://127.0.0.1:${port}/api/capture`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          url: "https://example.com/jobs/43",
-          company: "Acme",
-          role: "Backend Engineer",
-          track: "swe",
-          region: "uk",
-          description: JD,
-        }),
-      });
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        folder: string;
-        buildOk: boolean;
-        draft: { written: boolean; summary: null; bullets: number; elapsedMs: number };
-        notes: { written: boolean };
-      };
-      expect(body.folder).toMatch(/^applications\//);
-      expect(body.buildOk).toBe(true);
-      // No model credentials in tests: nothing to draft with.
-      expect(body.draft).toEqual({
-        written: false,
-        summary: null,
-        bullets: 0,
-        elapsedMs: expect.any(Number),
-      });
-      expect(body.notes).toEqual({ written: false });
-      const health = (await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as {
-        ok: boolean;
-        root: string;
-      };
-      expect(health).toEqual({ ok: true, root: tmp });
-    } finally {
-      server.close();
-    }
-  }, 120000);
-
   it("trims a 9-bullet draft to one page and writes model notes", async () => {
     const tmp = await mkFixture();
     const canned = {

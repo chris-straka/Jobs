@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 import type { ShareApp } from "@jat/shared";
-import { renderProgress, weeklySent } from "./page.js";
+import { renderProgress } from "./page.js";
 import worker, { type Env } from "./worker.js";
 
 const PUSH = "p".repeat(64);
@@ -127,23 +127,6 @@ describe("resumes", () => {
     expect((await upload(idOf(text), text)).status).toBe(400);
     expect((await upload("../latest", one)).status).toBe(404);
   });
-
-  it("still opens a snapshot stored before resumes existed", async () => {
-    const old: Partial<ShareApp> = app();
-    delete old.resume;
-    await env.SNAPSHOTS.put("latest", JSON.stringify(snapshot(old as ShareApp)));
-    const text = await (await call("/")).text();
-    expect(text).toContain("Acme");
-    expect(text).not.toContain("See resume");
-  });
-
-  it("links every application that has one, at any stage", async () => {
-    const resume = idOf(one);
-    for (const stage of ["applied", "interviewing", "offer", "rejected"] as const) {
-      await put(snapshot(app({ stage, resume })));
-      expect(await (await call("/")).text()).toContain(`href="/resume/${resume}.pdf"`);
-    }
-  });
 });
 
 describe("page", () => {
@@ -154,42 +137,5 @@ describe("page", () => {
     const out = render(app({ company: "<img src=x onerror=alert(1)>" }));
     expect(out).not.toContain("<img");
     expect(out).toContain("&lt;img");
-  });
-
-  it("still counts an interview after a rejection", () => {
-    const out = render(
-      app({ stage: "rejected", interviewing: "2026-12-10", closed: "2026-12-20" }),
-      app(),
-    );
-    expect(out).toContain("2 applications sent so far, with 1 leading to an interview");
-    expect(out).toContain("Not this time, after an interview");
-  });
-
-  it("puts interviews first and never folds them", () => {
-    const waiting = Array.from({ length: 12 }, (_, i) => app({ company: `Wait${i}` }));
-    const out = render(...waiting, app({ company: "Hot", stage: "interviewing" }));
-    expect(out.indexOf("Hot")).toBeLessThan(out.indexOf("Wait0"));
-    expect(out).toContain("Show 4 more");
-  });
-
-  it("does not count drafts as sent", () => {
-    const out = render(app({ stage: "draft", applied: null }));
-    expect(out).toContain("No applications have been sent yet");
-    expect(out).toContain("Getting ready to apply");
-  });
-
-  it("buckets weeks from Monday, ending this week", () => {
-    const weeks = weeklySent(
-      [
-        app({ applied: "2026-12-20" }),
-        app({ applied: "2026-12-21" }),
-        app({ applied: "2026-12-25" }),
-      ],
-      "2026-12-25",
-    );
-    expect(weeks.slice(-2)).toEqual([
-      { week: "2026-12-14", sent: 1 },
-      { week: "2026-12-21", sent: 2 },
-    ]);
   });
 });

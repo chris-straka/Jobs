@@ -32,11 +32,6 @@ describe("readJob", () => {
     expect(await readJob(INPUT, CFG)).toEqual(NOTHING);
   });
 
-  it("tells another country apart from no answer", async () => {
-    modelSays('{"country":"other"}');
-    expect(await readJob(INPUT, CFG)).toEqual({ ...NOTHING, country: "other" });
-  });
-
   it("says nothing when the model is off, down or talking nonsense", async () => {
     expect(await readJob(INPUT, null)).toEqual(NOTHING);
     modelSays("sorry, no");

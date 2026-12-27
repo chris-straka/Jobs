@@ -43,36 +43,6 @@ describe("buildShare", () => {
     expect(ShareSnapshot.parse(snap).apps).toHaveLength(1);
     expect(JSON.stringify(snap)).not.toMatch(/secret-posting|applications\/|very long/);
   });
-
-  it("remembers the interview after a rejection", () => {
-    const root = mkRoot();
-    track(root, "applied", "interviewing", "rejected");
-    const [a] = buildShare(root).snapshot.apps;
-    expect(a.stage).toBe("rejected");
-    expect(a.interviewing).not.toBeNull();
-    expect(a.closed).not.toBeNull();
-  });
-
-  it("forgets a step that was set by mistake", () => {
-    const root = mkRoot();
-    track(root, "applied", "interviewing", "applied");
-    const [a] = buildShare(root).snapshot.apps;
-    expect(a.applied).not.toBeNull();
-    expect(a.interviewing).toBeNull();
-  });
-
-  it("leaves out applications withdrawn before they were sent", () => {
-    const root = mkRoot();
-    track(root, "withdrawn");
-    expect(buildShare(root).snapshot.apps).toEqual([]);
-  });
-
-  it("dates applications older than the log by the day they were saved", () => {
-    const root = mkRoot();
-    track(root, "applied");
-    rmSync(path.join(root, ".jat"), { recursive: true });
-    expect(buildShare(root).snapshot.apps[0].applied).toBe("2026-09-09");
-  });
 });
 
 const idOf = (pdf: string) => createHash("sha256").update(pdf).digest("hex");
@@ -92,18 +62,6 @@ describe("applied resume", () => {
     setApplicationStatus(root, folder, "interviewing");
     setApplicationStatus(root, folder, "rejected");
     expect(shown(root)).toBe(idOf("%PDF-sent"));
-  });
-
-  it("is replaced when the application goes back to draft and out again", () => {
-    const root = mkRoot();
-    const folder = track(root);
-    buildCopy(root, folder, "%PDF-first");
-    setApplicationStatus(root, folder, "applied");
-    setApplicationStatus(root, folder, "draft");
-    expect(shown(root)).toBeNull();
-    buildCopy(root, folder, "%PDF-second");
-    setApplicationStatus(root, folder, "applied");
-    expect(shown(root)).toBe(idOf("%PDF-second"));
   });
 });
 

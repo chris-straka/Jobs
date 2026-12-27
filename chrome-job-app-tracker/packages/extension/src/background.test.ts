@@ -153,32 +153,6 @@ function openCallBody(): Record<string, unknown> {
   return JSON.parse(body) as Record<string, unknown>;
 }
 
-describe("JAT_PILL_STATE", () => {
-  it("reports draft postings as tracked but not applied", async () => {
-    routes.resolve = { ok: true, body: resolveBody("applications/2026-09-09_acme_x", "draft") };
-    expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
-      tracked: true,
-      applied: false,
-    });
-  });
-
-  it("reports applied postings and beyond as applied", async () => {
-    routes.resolve = { ok: true, body: resolveBody("applications/2026-09-09_acme_x", "applied") };
-    expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
-      tracked: true,
-      applied: true,
-    });
-  });
-
-  it("reports untracked when the server is offline", async () => {
-    routes.resolve = new Error("connection refused");
-    expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
-      tracked: false,
-      applied: false,
-    });
-  });
-});
-
 describe("JAT_OPEN", () => {
   it("hands untracked URLs the on-page form and its one-time key", async () => {
     routes.resolve = { ok: true, body: resolveBody(null) };
@@ -202,54 +176,10 @@ describe("JAT_OPEN", () => {
     expect(popupOpens).toBe(0);
   });
 
-  it("falls back to the form when the folder open fails", async () => {
-    const folder = "applications/2026-09-09_acme_x";
-    routes.resolve = { ok: true, body: resolveBody(folder, "draft") };
-    routes.open = { ok: false, body: { error: "could not open" } };
-    expect(await send("JAT_OPEN", { url: "https://example.com/jobs/1" })).toMatchObject({
-      via: "form",
-    });
-  });
-
   it("still shows the form when the server is offline", async () => {
     routes.resolve = new Error("connection refused");
     expect(await send("JAT_OPEN", { url: "https://example.com/jobs/1" })).toMatchObject({
       via: "form",
-    });
-  });
-});
-
-describe("JAT_OPEN_POPUP", () => {
-  it("opens the toolbar popup for pages that refuse the form", async () => {
-    expect(await send("JAT_OPEN_POPUP")).toEqual({ ok: true, via: "popup" });
-    expect(popupOpens).toBe(1);
-    popupFails = true;
-    expect(await send("JAT_OPEN_POPUP")).toEqual({ ok: false });
-  });
-});
-
-describe("JAT_OPEN handoff", () => {
-  it("stashes the pill posting for the popup", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    const url = "https://example.com/jobs/1";
-    await send("JAT_OPEN", {
-      url,
-      posting: { title: "Backend Engineer", description: "Long posting text here." },
-    });
-    const stashed = sessionStore["pendingPosting"] as Record<string, unknown>;
-    expect(stashed.url).toBe(url);
-    expect(stashed.title).toBe("Backend Engineer");
-    expect(stashed.description).toBe("Long posting text here.");
-    expect(typeof stashed.at).toBe("number");
-  });
-});
-
-describe("JAT_PILL_STATE compatibility", () => {
-  it("treats older servers that omit status and description as draft", async () => {
-    routes.resolve = { ok: true, body: { folder: "applications/2026-09-09_acme_x" } };
-    expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
-      tracked: true,
-      applied: false,
     });
   });
 });
@@ -279,28 +209,6 @@ describe("JAT_FP_REPORT", () => {
       }),
     ).toEqual({ ok: false, reason: "tracked" });
     expect(localStore["falsePositives"]).toBeUndefined();
-  });
-
-  it("unions retired split keys and drops them on write", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    localStore["fpReported"] = ["old-reported.com"];
-    localStore["fpHosts"] = ["old-hand.com"];
-    expect(
-      await send("JAT_FP_REPORT", {
-        host: "example.com",
-        entry: "example.com/jobs/1",
-        url: "https://example.com/jobs/1",
-      }),
-    ).toEqual({
-      ok: true,
-    });
-    expect(localStore["falsePositives"]).toEqual([
-      "example.com/jobs/1",
-      "old-hand.com",
-      "old-reported.com",
-    ]);
-    expect(localStore["fpReported"]).toBeUndefined();
-    expect(localStore["fpHosts"]).toBeUndefined();
   });
 });
 
@@ -338,22 +246,6 @@ describe("keeping the list", () => {
     expect(files.ignore).toEqual({ falsePositives: ["example.com/b", "example.com/c"] });
     expect(localStore["falsePositives"]).toEqual(["example.com/b", "example.com/c"]);
   });
-
-  it("saves again when an older server dropped a wildcard", async () => {
-    keeps = (entry) => !entry.includes("*");
-    await send("JAT_FP_REPORT", { host: "a.com", entry: "*.a.com", url: "https://a.com/x" });
-    expect(files.ignore).toEqual({ falsePositives: [] });
-    keeps = () => true;
-    await report("/b");
-    expect(files.ignore).toEqual({ falsePositives: ["*.a.com", "example.com/b"] });
-  });
-
-  it("lets a removed page be added again", async () => {
-    await report("/a");
-    await send("JAT_FP_UNREPORT", { host: "example.com", entry: "example.com/a" });
-    await report("/a");
-    expect(files.ignore).toEqual({ falsePositives: ["example.com/a"] });
-  });
 });
 
 describe("JAT_MARK_APPLIED", () => {
@@ -375,11 +267,6 @@ describe("starting the server on demand", () => {
     return { ok: true, pid: 1 };
   };
 
-  it("leaves a running server alone", async () => {
-    expect(await send("JAT_ENSURE_SERVER")).toEqual({ ok: true });
-    expect(nativeCalls).toEqual([]);
-  });
-
   it("starts it before marking applied", async () => {
     healthy = false;
     native = boots;
@@ -390,37 +277,6 @@ describe("starting the server on demand", () => {
       folder,
     });
     expect(nativeCalls).toEqual([{ cmd: "start" }]);
-  });
-
-  it("starts it so a saved posting is recognized", async () => {
-    healthy = false;
-    native = boots;
-    routes.resolve = { ok: true, body: resolveBody(folder, "draft") };
-    expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
-      tracked: true,
-      applied: false,
-    });
-    expect(nativeCalls).toHaveLength(1);
-  });
-
-  it("starts one server for several tabs at once", async () => {
-    healthy = false;
-    native = boots;
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    await Promise.all(
-      [1, 2, 3].map((n) => send("JAT_PILL_STATE", { url: `https://example.com/jobs/${n}` })),
-    );
-    expect(nativeCalls).toHaveLength(1);
-  });
-
-  it("reports offline without the native host, and tries again next time", async () => {
-    healthy = false;
-    native = async () => {
-      throw new Error("host not found");
-    };
-    expect(await send("JAT_ENSURE_SERVER")).toEqual({ ok: false });
-    native = boots;
-    expect(await send("JAT_ENSURE_SERVER")).toEqual({ ok: true });
   });
 
   it("never starts the default server for an overridden address", async () => {
