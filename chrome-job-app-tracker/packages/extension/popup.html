@@ -93,7 +93,6 @@
         }
       }
       #fields > *,
-      #save-row,
       #empty-state,
       #result > * {
         animation: rise 0.32s var(--ease) backwards;
@@ -108,7 +107,6 @@
       #fields > :nth-child(4) {
         animation-delay: 0.09s;
       }
-      #save-row,
       #result-links,
       #result-actions {
         animation-delay: 0.12s;
@@ -170,7 +168,7 @@
       /* Role and company read as a heading and edit in place. */
       #job {
         display: grid;
-        grid-template-columns: 44px 1fr;
+        grid-template-columns: 44px 1fr auto;
         gap: 10px;
         align-items: start;
       }
@@ -184,7 +182,6 @@
         font-weight: 700;
         color: #fff;
         background: hsl(var(--hue, 215) 45% 42%);
-        transition: background-color 0.3s ease;
       }
       /* Icons are drawn for light tabs, so theirs stays white in the dark. */
       #tile.icon {
@@ -320,13 +317,37 @@
         margin-top: 8px;
       }
       /* Nothing to mark until it's saved; the result shows it. */
-      #save-row #mark-applied {
+      /* Icons beside the job; their words are for tooltips and screen readers. */
+      #save-row {
+        display: flex;
+        gap: 6px;
+        align-self: center;
+      }
+      #save-row button {
+        width: 38px;
+        height: 38px;
+        padding: 0;
+      }
+      #save-row svg {
+        width: 18px;
+        height: 18px;
+      }
+      #save-row span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      #close:not(#save-row > *) svg {
         display: none;
       }
-      #fields {
+      #tile,
+      #details,
+      #description {
         transition: opacity 0.2s ease;
       }
-      .saving #fields {
+      .saving :is(#tile, #details, #description) {
         opacity: 0.45;
       }
       .saving #save,
@@ -648,7 +669,7 @@
           <div id="recycled-note" class="notice" hidden></div>
           <div id="job">
             <div id="tile" aria-hidden="true"></div>
-            <div>
+            <div id="details">
               <textarea
                 id="role"
                 rows="1"
@@ -672,6 +693,19 @@
                 </div>
               </div>
             </div>
+            <div id="save-row">
+              <button id="save" class="primary" type="button" title="Save and tailor resume">
+                <svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4.5L6 20z" /></svg
+                ><span>Save and tailor resume</span>
+              </button>
+              <button id="cancel-save" type="button" title="Stop saving" hidden>
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg
+                ><span>Stop saving</span>
+              </button>
+              <button id="close" type="button" hidden>
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg><span></span>
+              </button>
+            </div>
           </div>
           <textarea
             id="description"
@@ -679,12 +713,6 @@
             aria-label="Posting text"
             spellcheck="false"
           ></textarea>
-        </div>
-        <div class="btn-row" id="save-row">
-          <button id="save" class="primary" type="button">Save and tailor resume</button>
-          <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
-          <button id="cancel-save" type="button" hidden>Stop saving</button>
-          <button id="close" type="button" hidden>Cancel</button>
         </div>
       </div>
       <div id="result" hidden>
@@ -697,7 +725,9 @@
         <p id="draft-line" hidden></p>
         <p id="notes-line" hidden></p>
         <div id="result-links"></div>
-        <div class="btn-row" id="result-actions"></div>
+        <div class="btn-row" id="result-actions">
+          <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
+        </div>
       </div>
       <div id="progress" hidden><i></i></div>
       <div id="status" role="status"></div>

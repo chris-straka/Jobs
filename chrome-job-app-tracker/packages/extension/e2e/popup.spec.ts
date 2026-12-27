@@ -82,8 +82,6 @@ test("popup save creates an application through the real server", async ({ page,
 
     // The title picks the resume.
     await page.locator("#role").fill("Systems Analyst");
-    // Untracked URL: mark-applied waits for the save.
-    await expect(page.locator("#mark-applied")).toBeDisabled();
     await expect(page.locator("#copy-row")).toBeVisible();
     await page.locator("#save").click();
 

@@ -114,7 +114,9 @@ const framed = window.parent !== window;
 /** The way out sits beside the view's other buttons, and says what it does. */
 function placeClose(row: "save-row" | "result-actions" | "empty-state"): void {
   const close = el("close");
-  close.textContent = row === "save-row" ? "Cancel" : "Close";
+  const label = row === "save-row" ? "Cancel" : "Close";
+  close.querySelector("span")!.textContent = label;
+  close.title = row === "save-row" ? label : "";
   close.hidden = !framed;
   el(row).append(close);
 }
@@ -404,7 +406,6 @@ async function resolvePosting(
 
 /** Restores stored prefs and, when the tab allows it, prefills the posting. */
 async function prefill(): Promise<void> {
-  el("save-row").appendChild(el("mark-applied"));
   el("result").hidden = true;
   const stored = await chrome.storage.local.get(["server", "serverRoot"]);
   serverBaseUrl =
@@ -582,7 +583,6 @@ function showSavedState(folder: string, markEnabled = true): void {
   el("build-output").hidden = true;
   el("draft-line").hidden = true;
   el("notes-line").hidden = true;
-  el("result-actions").prepend(el("mark-applied"));
   placeClose("result-actions");
   const mark = el("mark-applied") as HTMLButtonElement;
   mark.disabled = !markEnabled;
@@ -637,7 +637,6 @@ function showResult(
   } else {
     notesLine.hidden = true;
   }
-  el("result-actions").prepend(el("mark-applied"));
   placeClose("result-actions");
   // Failed saves stay unmarked: nothing is ready to send.
   const mark = el("mark-applied") as HTMLButtonElement;
@@ -756,7 +755,8 @@ function pollProgress(server: string, clientId: string): () => void {
 function setSavingUI(savingNow: boolean): void {
   (el("save") as HTMLButtonElement).disabled = savingNow;
   el("capture-form").classList.toggle("saving", savingNow);
-  el("fields").inert = savingNow;
+  // Not the whole form: the stop button sits among the fields.
+  for (const id of ["details", "description"]) el(id).inert = savingNow;
   el("progress").hidden = !savingNow;
   if (savingNow) el("progress").style.setProperty("--done", "4%");
   const cancel = el("cancel-save") as HTMLButtonElement;
