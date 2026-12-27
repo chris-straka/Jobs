@@ -78,7 +78,8 @@ describe("capture end to end", () => {
         { project: "hci", id: "prototypes" },
       ],
       skills: ["Kafka", "Invented", "SQL"],
-      notes: "## Before you apply\n- Check.\n\n## Interview prep\n- System design.",
+      apply: ["Attach a transcript"],
+      interview: ["System design?"],
     };
     process.env.MODEL_API_URL = "http://model.test";
     process.env.MODEL_API_KEY = "k";
@@ -139,10 +140,10 @@ describe("capture end to end", () => {
         shown = await saved("");
         now = (await shown.json()) as SavedResponse;
       }
-      expect(now.notes.map((n) => n.title)).toEqual(["Before you apply", "Interview prep"]);
+      expect(now.notes.map((n) => n.title)).toEqual(["Apply", "Interview"]);
       const notesMd = await readFile(path.join(tmp, body.folder, "notes.md"), "utf8");
       expect(notesMd).toContain("# Acme — Backend Engineer");
-      expect(notesMd).toContain("## Interview prep");
+      expect(notesMd).toContain("## Interview\n- System design?");
       const pdf = await saved("/resume.pdf");
       expect(pdf.headers.get("access-control-allow-origin")).toBeNull();
       expect(await pdf.text()).toStartWith("%PDF-");

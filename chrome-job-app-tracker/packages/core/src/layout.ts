@@ -19,6 +19,8 @@ interface Mark {
   top?: number;
   bottom?: number;
   line?: number;
+  height?: number;
+  side?: number;
 }
 
 /** From the top of a line to its baseline, as a share of the line height. */
@@ -42,8 +44,35 @@ export function layoutFromMarks(marks: Mark[]): Layout {
   return { pages: end.page, spareLines: Math.round((height - at(end)) / line), lines };
 }
 
-/** @throws when typst is missing or the resume doesn't compile */
+/** Where a part sits on the page, as shares of the page's height. */
+export interface Spot {
+  part: string;
+  top: number;
+  bottom: number;
+}
+
+/** The summary's and the bullets' places, and the side margin's share of the width. */
+export function resumeSpots(root: string, typ: string): { side: number; spots: Spot[] } {
+  const marks = readMarks(root, typ);
+  const { height, side, line } = marks.find((m) => m.part === "page") as Required<Mark>;
+  const spots = marks
+    .filter((m) => m.edge === "start" && (m.part === "summary" || m.part.includes(":")))
+    .flatMap((start) => {
+      const end = marks.find((m) => m.part === start.part && m.edge === "end");
+      if (!end || start.page !== 1 || end.page !== 1) return [];
+      // An end mark sits on the last line's baseline; letters hang below it.
+      const bottom = (end.y + line * (1 - BASELINE)) / height;
+      return [{ part: start.part, top: start.y / height, bottom }];
+    });
+  return { side, spots };
+}
+
 export function measureResume(root: string, typ: string): Layout {
+  return layoutFromMarks(readMarks(root, typ));
+}
+
+/** @throws when typst is missing or the resume doesn't compile */
+function readMarks(root: string, typ: string): Mark[] {
   const r = spawnSync(
     "typst",
     [
@@ -57,5 +86,5 @@ export function measureResume(root: string, typ: string): Layout {
     { encoding: "utf8", env: withToolPath() },
   );
   if (r.status !== 0) throw new Error(`could not measure the resume: ${r.stderr ?? ""}`);
-  return layoutFromMarks(JSON.parse(r.stdout) as Mark[]);
+  return JSON.parse(r.stdout) as Mark[];
 }

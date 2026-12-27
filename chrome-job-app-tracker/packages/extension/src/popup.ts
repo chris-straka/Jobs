@@ -3,6 +3,8 @@ import {
   CaptureResponse,
   JobReadResponse,
   type NoteSection,
+  EditResponse,
+  RewordResponse,
   SavedResponse,
   type Track,
   PENDING_POSTING_KEY,
@@ -542,39 +544,7 @@ async function prefill(): Promise<void> {
   }
 }
 
-/** Absolute checkout path of a saved folder, for the result links. */
-function savedAbsPath(folder: string): string | null {
-  if (!serverRoot) return null;
-  return `${serverRoot.replace(/\/+$/, "")}/${folder}`;
-}
-
 /** Opener link for a saved folder, shared by the result and saved states. */
-function renderLinks(folder: string): void {
-  const links = el("result-links");
-  links.replaceChildren();
-  const abs = savedAbsPath(folder);
-  if (!abs) {
-    links.textContent = `Saved under ${folder} (Jobs root unknown).`;
-    return;
-  }
-  const vs = document.createElement("a");
-  vs.id = "open-saved";
-  vs.href = `vscode://file${abs}`;
-  vs.textContent = "Edit";
-  vs.title = "Open the folder in VS Code";
-  // Protocol clicks fail silently when VS Code isn't installed: nothing
-  // handles the link, so the popup never loses focus. No blur within the
-  // window means the handoff went nowhere — say so instead of nothing.
-  vs.addEventListener("click", () => {
-    const timer = window.setTimeout(() => {
-      // Not alert(): Chrome blocks it inside another site's page.
-      showToast("VS Code didn't open. Install it from code.visualstudio.com, then try again.");
-    }, 1500);
-    window.addEventListener("blur", () => window.clearTimeout(timer), { once: true });
-  });
-  links.append(vs);
-}
-
 /** Notes are the model's markdown: lists and bold, put in as text only. */
 function renderNotes(sections: NoteSection[]): void {
   const inline = (to: HTMLElement, text: string): HTMLElement => {
@@ -586,24 +556,42 @@ function renderNotes(sections: NoteSection[]): void {
     });
     return to;
   };
-  el("notes").replaceChildren(
-    ...sections.flatMap(({ title, text }) => {
-      const heading = document.createElement("h2");
-      heading.textContent = title;
-      const out: HTMLElement[] = [heading];
-      for (const line of text.split("\n").filter((l) => l.trim())) {
-        const point = /^\s*(?:[-*]|\d+\.)\s+(.*)/.exec(line);
-        if (!point) {
-          out.push(inline(document.createElement("p"), line));
-          continue;
-        }
-        let list = out[out.length - 1];
-        if (list.tagName !== "UL") out.push((list = document.createElement("ul")));
-        list.append(inline(document.createElement("li"), point[1]));
+  const tabs = document.createElement("div");
+  tabs.className = "tabs";
+  tabs.setAttribute("role", "tablist");
+  const panel = document.createElement("div");
+  panel.id = "notes-panel";
+  panel.setAttribute("role", "tabpanel");
+  const pick = (chosen: HTMLElement, text: string): void => {
+    for (const tab of tabs.children) tab.setAttribute("aria-selected", String(tab === chosen));
+    panel.replaceChildren(...points(text));
+  };
+  const points = (text: string): HTMLElement[] => {
+    const out: HTMLElement[] = [];
+    for (const line of text.split("\n").filter((l) => l.trim())) {
+      const point = /^\s*(?:[-*]|\d+\.)\s+(.*)/.exec(line);
+      if (!point) {
+        out.push(inline(document.createElement("p"), line));
+        continue;
       }
-      return out;
-    }),
-  );
+      let list = out.at(-1);
+      if (list?.tagName !== "UL") out.push((list = document.createElement("ul")));
+      list.append(inline(document.createElement("li"), point[1]));
+    }
+    return out;
+  };
+  for (const { title, text } of sections) {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.textContent = title;
+    tab.title = title;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panel.id);
+    tab.addEventListener("click", () => pick(tab, text));
+    tabs.append(tab);
+  }
+  el("notes").replaceChildren(...(sections.length > 0 ? [tabs, panel] : []));
+  if (sections.length > 0) pick(tabs.children[0] as HTMLElement, sections[0].text);
 }
 
 /**
@@ -613,6 +601,7 @@ function renderNotes(sections: NoteSection[]): void {
  * @returns false when there is nothing to show
  */
 const NOTES_POLL_MS = 2000;
+let notesTimer: number | undefined;
 
 /** Shows the notes there are, and fills in the rest when they are written. */
 function showNotes(folder: string, saved: SavedResponse): void {
@@ -621,13 +610,172 @@ function showNotes(folder: string, saved: SavedResponse): void {
   const wait = document.createElement("p");
   wait.textContent = "Writing notes…";
   el("notes").append(wait);
-  window.setTimeout(() => {
+  notesTimer = window.setTimeout(() => {
     fetch(`${serverBase()}/api/saved?folder=${encodeURIComponent(folder)}`, {
       signal: AbortSignal.timeout(5000),
     })
       .then(async (res) => showNotes(folder, SavedResponse.parse(await res.json())))
       .catch(() => wait.remove()); // server gone: the resume still stands
   }, NOTES_POLL_MS);
+}
+
+/** Makes the summary and each bullet on the resume's picture clickable. */
+async function showSpots(folder: string): Promise<void> {
+  const page = el("page");
+  page.querySelectorAll(".spot").forEach((s) => s.remove());
+  closeEditor();
+  let edit: EditResponse;
+  try {
+    const res = await fetch(`${serverBase()}/api/saved/edit?folder=${encodeURIComponent(folder)}`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return; // sent already, or changed by hand: just the picture
+    edit = EditResponse.parse(await res.json());
+  } catch {
+    return;
+  }
+  for (const spot of edit.spots) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "spot";
+    button.title = "Change this";
+    button.setAttribute("aria-label", `Change: ${spot.text}`);
+    const share = (n: number): string => `${(n * 100).toFixed(3)}%`;
+    button.style.top = share(spot.top);
+    button.style.height = share(spot.bottom - spot.top);
+    button.style.left = share(edit.side);
+    button.style.width = share(1 - 2 * edit.side);
+    button.addEventListener("click", () => openEditor(folder, spot, edit, button));
+    page.append(button);
+  }
+}
+
+let rewording: AbortController | undefined;
+
+function closeEditor(): void {
+  rewording?.abort();
+  document.querySelector(".spot.on")?.classList.remove("on");
+  el("editor").hidden = true;
+  el("notes").hidden = false;
+}
+
+/** Shown in place of the notes: reword the part, or swap in approved wording. */
+function openEditor(
+  folder: string,
+  spot: EditResponse["spots"][number],
+  edit: EditResponse,
+  button: HTMLElement,
+): void {
+  closeEditor();
+  button.classList.add("on");
+  const make = <K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    className: string,
+    text = "",
+  ): HTMLElementTagNameMap[K] => {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    return node;
+  };
+  const isSummary = spot.part === "summary";
+  const back = make("button", "back", "‹ Notes");
+  back.type = "button";
+  back.addEventListener("click", closeEditor);
+
+  const box = make("textarea", "wording");
+  box.value = spot.text;
+  box.setAttribute("aria-label", isSummary ? "Summary" : "Bullet");
+  const save = make("button", "primary", "Save");
+  save.type = "button";
+  const hint = make("p", "hint");
+  const problem = make("p", "problem");
+  problem.setAttribute("role", "alert");
+  const changed = (): void => {
+    const now = box.value.trim();
+    save.hidden = hint.hidden = now === spot.text || now.length < 10;
+  };
+  hint.textContent = isSummary ? "Only on this resume." : "Future resumes get this wording too.";
+  box.addEventListener("input", changed);
+  changed();
+
+  const post = (path: string, body: object, signal?: AbortSignal): Promise<Response> =>
+    fetch(`${serverBase()}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ folder, part: spot.part, ...body }),
+      signal,
+    });
+  const change = async (body: object): Promise<void> => {
+    problem.textContent = "";
+    el("result-body").classList.add("busy");
+    try {
+      const res = await post("/api/change", body, AbortSignal.timeout(30000));
+      if (!res.ok) {
+        problem.textContent =
+          ((await res.json()) as { error?: string }).error ?? "That didn't work.";
+        return;
+      }
+      await loadSaved(folder);
+    } catch {
+      problem.textContent = "The server didn't answer. Try again.";
+    } finally {
+      el("result-body").classList.remove("busy");
+    }
+  };
+  save.addEventListener("click", () => void change({ text: box.value }));
+
+  const choices = (title: string): { section: HTMLElement; list: HTMLElement } => {
+    const section = make("section", "");
+    const list = make("div", "choices");
+    section.append(make("h2", "", title), list);
+    return { section, list };
+  };
+  const choice = (text: string, name: string, pick: () => void): HTMLElement => {
+    const item = make("button", "choice");
+    item.type = "button";
+    item.title = text;
+    if (name) item.append(make("b", "", name));
+    item.append(make("span", "", text));
+    item.addEventListener("click", pick);
+    return item;
+  };
+
+  const reword = choices("Reword");
+  reword.list.append(make("p", "hint", "Thinking…"));
+  const swap = choices("Swap");
+  const options = isSummary
+    ? edit.summaries.map((s) => ({ ...s, name: "" }))
+    : edit.bullets.slice(0, 5);
+  swap.list.append(...options.map((o) => choice(o.text, o.name, () => void change({ to: o.to }))));
+  swap.section.hidden = options.length === 0;
+
+  const editor = el("editor");
+  editor.replaceChildren(back, box, save, hint, problem, reword.section, swap.section);
+  if (spot.proof) hint.before(make("p", "hint", "Your summary relies on this one."));
+  el("notes").hidden = true;
+  editor.hidden = false;
+  editor.scrollTop = 0;
+
+  const run = (rewording = new AbortController());
+  post("/api/reword", {}, run.signal)
+    .then(async (res) => (res.ok ? RewordResponse.parse(await res.json()).options : []))
+    .catch(() => [])
+    .then((texts) => {
+      if (run.signal.aborted) return;
+      reword.section.hidden = texts.length === 0;
+      // Into the box first, so nothing new reaches the resume unread.
+      reword.list.replaceChildren(
+        ...texts.map((t) =>
+          choice(t, "", () => {
+            box.value = t;
+            changed();
+            editor.scrollTop = 0;
+            save.focus();
+          }),
+        ),
+      );
+    });
 }
 
 async function loadSaved(folder: string): Promise<boolean> {
@@ -646,7 +794,9 @@ async function loadSaved(folder: string): Promise<boolean> {
     const link = el("resume") as HTMLAnchorElement;
     link.href = `${serverBase()}/api/saved/resume.pdf${query}`;
     link.replaceChildren(img);
+    window.clearTimeout(notesTimer);
     showNotes(folder, saved);
+    void showSpots(folder);
     return true;
   } catch {
     return false; // older or stopped server: the saved line alone still stands
@@ -658,7 +808,6 @@ async function showSaved(
   folder: string,
   view: { title: string; mark: boolean; markHint: string; applied?: boolean; buildError?: string },
 ): Promise<void> {
-  renderLinks(folder);
   const failed = view.buildError !== undefined;
   const loaded = !failed && (await loadSaved(folder));
   el("capture-form").hidden = true;

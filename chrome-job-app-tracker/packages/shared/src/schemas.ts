@@ -85,6 +85,40 @@ export const SavedResponse = z.object({
 });
 export type SavedResponse = z.infer<typeof SavedResponse>;
 
+/** What can be changed on a saved resume, and with what. */
+export const EditResponse = z.object({
+  /** The side margin as a share of the page's width. */
+  side: z.number(),
+  spots: z.array(
+    z.object({
+      /** "summary" or "<project>:<bullet>". */
+      part: z.string(),
+      /** Shares of the page's height. */
+      top: z.number(),
+      bottom: z.number(),
+      text: z.string(),
+      /** The summary leans on this bullet. */
+      proof: z.boolean(),
+    }),
+  ),
+  /** Approved wording to swap in, best first: summary ids, and bullets. */
+  summaries: z.array(z.object({ to: z.string(), text: z.string() })),
+  bullets: z.array(z.object({ to: z.string(), name: z.string(), text: z.string() })),
+});
+export type EditResponse = z.infer<typeof EditResponse>;
+
+/** Swap a part for approved wording (`to`), or reword it (`text`). */
+export const ChangeRequest = z.object({
+  folder: StatusRequest.shape.folder,
+  part: z.string().max(200),
+  to: z.string().max(200).optional(),
+  text: z.string().trim().min(10).max(600).optional(),
+});
+export type ChangeRequest = z.infer<typeof ChangeRequest>;
+
+export const RewordResponse = z.object({ options: z.array(z.string()) });
+export type RewordResponse = z.infer<typeof RewordResponse>;
+
 export const StatusResponse = z.object({
   folder: z.string(),
   status: AppStatus,

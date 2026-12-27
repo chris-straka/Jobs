@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import { z } from "zod";
@@ -116,6 +116,39 @@ export function loadSummaries(root: string, track: string): ApprovedSummary[] {
     .map((s) => ({ id: s.id, text: s.text, backedBy: s.backed_by }));
 }
 
+/**
+ * Rewords one bullet in content/projects.yml, leaving every other byte, and
+ * keeps the old file in .jat/backups.
+ *
+ * @returns puts the old file back
+ */
+export function rewordBullet(root: string, project: string, id: string, text: string): () => void {
+  const file = path.join(root, "content", "projects.yml");
+  const before = readFileSync(file, "utf8");
+  const lines = before.split("\n");
+  const from = lines.indexOf(`  - id: ${project}`);
+  const next = lines.findIndex((l, i) => i > from && l.startsWith("  - id: "));
+  const bullet = lines.indexOf(`      - id: ${id}`, from);
+  const at = lines.findIndex((l, i) => i > bullet && l.startsWith("        text: "));
+  const end = next === -1 ? lines.length : next;
+  if (from === -1 || bullet === -1 || bullet > end || at === -1 || at > end) {
+    throw new Error("couldn't find that bullet in projects.yml");
+  }
+  lines[at] = `        text: ${JSON.stringify(text)}`;
+  const now = loadLibraryFrom(lines.join("\n"));
+  const was = loadLibraryFrom(before);
+  const changed = now.flatMap((p, i) =>
+    p.bullets.filter((b, j) => b.text !== was[i].bullets[j].text).map((b) => `${p.id}:${b.id}`),
+  );
+  if (changed.some((c) => c !== `${project}:${id}`)) throw new Error("that would change more");
+  const backups = path.join(root, ".jat", "backups");
+  mkdirSync(backups, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  writeFileSync(path.join(backups, `projects-${stamp}.yml`), before);
+  writeFileSync(file, lines.join("\n"));
+  return () => writeFileSync(file, before);
+}
+
 /** The applicant's own notes on how their resumes should read, or "". */
 export function loadTailoringNotes(root: string): string {
   try {
@@ -129,7 +162,10 @@ export function loadTailoringNotes(root: string): string {
  * Read the master bullet library. Unknown keys (e.g. `track`) are ignored.
  */
 export function loadLibrary(root: string): LibraryProject[] {
-  const raw = readFileSync(path.join(root, "content", "projects.yml"), "utf8");
+  return loadLibraryFrom(readFileSync(path.join(root, "content", "projects.yml"), "utf8"));
+}
+
+function loadLibraryFrom(raw: string): LibraryProject[] {
   const parsed = ProjectsFile.parse(yaml.load(raw));
   return parsed.projects.map((p) => ({
     id: p.id,

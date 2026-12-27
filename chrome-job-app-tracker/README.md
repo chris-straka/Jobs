@@ -24,8 +24,8 @@ Two parts, one thin and one doing the work:
   (`POST /api/read`). It shows a box for the posting text only when the page had
   none to read. It validates with Zod and POSTs to the local server. When the
   resume is done it widens to show it, and the notes fill in beside it a little
-  later: what to check before applying, interview prep, and what would make the
-  next resume stronger. Opening a saved posting shows the same. Any site could
+  later, in three short tabs: Apply, Interview and Improve. Click the summary or
+  a bullet on the resume to swap in other approved wording or reword it. Opening a saved posting shows the same. Any site could
   try to frame the form, so it stays blank without a one-time key that only the
   content script gets. Nothing in the browser writes files: browsers don't allow
   that.
@@ -46,6 +46,17 @@ The human gate stays: the server drafts, you confirm. The build still
 enforces one page and no TODO bullets, and suggested bullet ids are filtered
 against the library in code — unknown ids are dropped, so the model cannot
 invent experience into a factual document.
+
+### Changing a resume
+
+Clicking a part of the resume opens an editor in place of the notes
+(`packages/server/src/edit.ts`). Swap offers approved wording, runners-up from
+tailoring first (`ranked.json` in the application's folder). Reword asks the
+model for versions that use only that project's facts; one goes on the resume
+only when you save it. A reworded bullet changes in `content/projects.yml`, so
+later resumes get it too, and the old file is kept in `.jat/backups/`. A
+reworded summary stays on that resume. A change that would run past one page is
+undone. Resumes already sent, or edited by hand, can't be changed here.
 
 ### LinkedIn and Indeed
 

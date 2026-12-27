@@ -107,7 +107,6 @@
       #fields > :nth-child(4) {
         animation-delay: 0.09s;
       }
-      #result-links,
       #result-actions {
         animation-delay: 0.12s;
       }
@@ -490,22 +489,9 @@
         background: var(--panel);
         border-radius: 10px;
       }
-      #result-links a {
-        display: block;
-        padding: 9px 12px;
-        font-weight: 600;
-        color: var(--muted);
-        text-decoration: none;
-        border-radius: 10px;
-        transition: background-color 0.15s ease;
-      }
-      #result-links a:hover {
-        color: var(--fg);
-        background: var(--hover);
-      }
       #result-body {
         display: grid;
-        grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) minmax(200px, 30%);
         gap: 24px;
         align-items: start;
       }
@@ -523,26 +509,189 @@
         display: block;
         width: 100%;
       }
-      #notes h2 {
-        margin: 0 0 6px;
-        font-size: 13px;
-        font-weight: 650;
+      /* The notes or the editor, in view while the resume scrolls past. */
+      aside {
+        position: sticky;
+        top: 68px;
+        min-width: 0;
+      }
+      #page {
+        position: relative;
+        transition: opacity 0.15s ease;
+      }
+      .busy {
+        pointer-events: none;
+      }
+      .busy #page {
+        opacity: 0.5;
+      }
+      button.spot {
+        position: absolute;
+        display: block;
+        width: auto;
+        min-height: 0;
+        padding: 0;
+        /* Sits on the paper, which is white in either theme. */
+        background: none;
+        border: 0;
+        border-radius: 3px;
+        outline: 1.5px solid transparent;
+        outline-offset: 2px;
+        cursor: pointer;
+        transition:
+          background-color 0.12s ease,
+          outline-color 0.12s ease;
+      }
+      button.spot:hover:not(:disabled),
+      button.spot:focus-visible,
+      button.spot.on {
+        background: rgb(240 160 32 / 0.16);
+        outline-color: rgb(240 160 32 / 0.8);
+      }
+      #editor {
+        max-height: calc(100vh - 88px);
+        padding-right: 4px;
+        overflow: auto;
+        scrollbar-width: thin;
+      }
+      #editor .back {
+        display: block;
+        width: auto;
+        padding: 4px 8px 4px 0;
+        margin-bottom: 8px;
+        font: inherit;
+        font-weight: 600;
+        color: var(--muted);
+        background: none;
+        border: 0;
+        cursor: pointer;
+      }
+      #editor .back:hover {
+        color: var(--fg);
+        background: none;
+      }
+      #editor .wording {
+        display: block;
+        width: 100%;
+        min-height: 96px;
+        padding: 10px 12px;
+        font: inherit;
+        line-height: 1.5;
+        color: var(--fg);
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        resize: vertical;
+        field-sizing: content;
+      }
+      #editor .primary {
+        width: 100%;
+        margin-top: 8px;
+      }
+      #editor .hint,
+      #editor .problem {
+        margin: 6px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      #editor .problem {
+        color: var(--bad);
+      }
+      #editor .problem:empty {
+        display: none;
+      }
+      #editor h2 {
+        margin: 18px 0 6px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .choices {
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+      }
+      button.choice {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        padding: 9px 12px;
+        font: inherit;
+        color: var(--fg);
+        text-align: left;
+        white-space: normal;
+        background: var(--panel);
+        border: 0;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: background-color 0.12s ease;
+      }
+      button.choice:hover:not(:disabled) {
+        background: var(--hover);
+      }
+      .choice b + span {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+      }
+      .choice b {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .tabs {
+        display: flex;
+        gap: 2px;
+        padding: 3px;
+        margin-bottom: 16px;
+        background: var(--panel);
+        border-radius: 10px;
+      }
+      .tabs button {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 4px;
+        overflow: hidden;
+        font: inherit;
+        font-weight: 600;
+        color: var(--muted);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        background: none;
+        border: 0;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
+      .tabs button:hover {
+        color: var(--fg);
+      }
+      .tabs button[aria-selected="true"] {
+        color: var(--fg);
+        background: var(--border);
       }
       #notes ul,
       #notes p {
-        margin: 0 0 18px;
+        margin: 0;
         padding: 0;
+        font-size: 14px;
+      }
+      #notes p {
         color: var(--muted);
       }
       #notes ul {
-        padding-left: 16px;
+        padding-left: 18px;
       }
       #notes li {
-        margin-bottom: 7px;
+        margin-bottom: 12px;
+      }
+      #notes li::marker {
+        color: var(--muted);
       }
       #notes strong {
         font-weight: 600;
-        color: var(--fg);
       }
       #result-actions {
         display: flex;
@@ -776,7 +925,6 @@
             <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
           </div>
           <p id="result-title"></p>
-          <div id="result-links"></div>
           <div id="result-actions">
             <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
           </div>
@@ -784,8 +932,11 @@
         <p id="build-line"></p>
         <pre id="build-output" hidden></pre>
         <div id="result-body" hidden>
-          <a id="resume" target="_blank" title="Open the PDF"></a>
-          <div id="notes"></div>
+          <div id="page"><a id="resume" target="_blank" title="Open the PDF"></a></div>
+          <aside>
+            <div id="notes"></div>
+            <div id="editor" hidden></div>
+          </aside>
         </div>
       </div>
       <div id="progress" hidden><i></i></div>

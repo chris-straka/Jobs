@@ -195,6 +195,8 @@
     y: here().position().y.pt(),
     top: margin.pt(),
     bottom: page.height.pt() - margin.pt(),
+    height: page.height.pt(),
+    side: margin.pt() / page.width.pt(),
     line: (measure[A \ A].height - measure[A].height).pt(),
   ))<fit>]
 }

@@ -7,9 +7,11 @@ import {
   CancelResponse,
   CaptureRequest,
   CaptureResponse,
+  ChangeRequest,
   HealthResponse,
   JobReadRequest,
   ResolveResponse,
+  RewordResponse,
   SavedResponse,
   StatusRequest,
   StatusResponse,
@@ -36,6 +38,7 @@ import {
 } from "@jat/core";
 import type { BuildReport } from "@jat/core";
 import { autoDraftEnabled } from "./draft.js";
+import { changeResume, editOptions, rewordOptions } from "./edit.js";
 import { modelConfigFromEnv } from "./model.js";
 import { readJob } from "./read.js";
 import { type Choice, tailorNotes, tailorResume } from "./tailor.js";
@@ -160,11 +163,15 @@ function sendPrivate(res: http.ServerResponse, type: string, body: string | Buff
   res.end(body);
 }
 
+/** Not a name that merely points at this machine. */
+function isLocal(req: http.IncomingMessage): boolean {
+  return /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? "");
+}
+
 function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerResponse): void {
   const url = new URL(req.url ?? "", "http://127.0.0.1");
   const folder = StatusRequest.shape.folder.safeParse(url.searchParams.get("folder"));
-  const local = /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? "");
-  if (!local || !folder.success || folder.data.endsWith("/..")) {
+  if (!isLocal(req) || !folder.success || folder.data.endsWith("/..")) {
     json(res, 400, { error: "invalid folder" });
     return;
   }
@@ -176,6 +183,12 @@ function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerRes
       writing: writingNotes.has(folder.data),
     };
     sendPrivate(res, "application/json", JSON.stringify(saved));
+  } else if (pdf && url.pathname === "/api/saved/edit") {
+    try {
+      sendPrivate(res, "application/json", JSON.stringify(editOptions(root, folder.data)));
+    } catch (err) {
+      json(res, 409, { error: err instanceof Error ? err.message : String(err) });
+    }
   } else if (pdf && url.pathname === "/api/saved/resume.pdf") {
     sendPrivate(res, "application/pdf", readFileSync(pdf));
   } else if (pdf && url.pathname === "/api/saved/resume.png") {
@@ -277,6 +290,29 @@ export function startServer(
       }
       if (req.method === "GET" && req.url?.startsWith("/api/saved")) {
         serveSaved(root, req, res);
+        return;
+      }
+      if (req.method === "POST" && (req.url === "/api/change" || req.url === "/api/reword")) {
+        // These change or read private files, so only the extension may ask.
+        if (!isLocal(req) || !req.headers.origin?.startsWith("chrome-extension://")) {
+          json(res, 403, { error: "not allowed" });
+          return;
+        }
+        try {
+          const change = ChangeRequest.parse(JSON.parse(await readBody(req)));
+          if (req.url === "/api/change") {
+            await changeResume(root, change);
+            shareInBackground(root);
+            sendPrivate(res, "application/json", "{}");
+            return;
+          }
+          const gone = new AbortController();
+          res.on("close", () => gone.abort());
+          const options = await rewordOptions(root, change.folder, change.part, gone.signal);
+          sendPrivate(res, "application/json", JSON.stringify(RewordResponse.parse({ options })));
+        } catch (err) {
+          json(res, 409, { error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
       if (req.method === "POST" && req.url === "/api/status") {
