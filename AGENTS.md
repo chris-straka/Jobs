@@ -85,6 +85,9 @@ Leave out:
 - anything Chris couldn't explain in an interview, or that the resume below it
   doesn't back up
 
+Approved summaries live in `content/summaries.yml`, and the tracker picks from
+them. Prefer one of those; add or change one only with Chris's approval.
+
 New grads are often told to skip the summary, so it has to earn its space.
 Sources, read 2026-12-27: Duke Career Hub's page on summary statements, and
 the software engineer resume guides from Cornell, Simplify, and Blind.

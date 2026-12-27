@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import { z } from "zod";
@@ -16,6 +16,24 @@ const ProjectsFile = z.object({
     }),
   ),
 });
+
+const SummariesFile = z.object({
+  summaries: z.array(
+    z.object({
+      id: z.string(),
+      track: z.string(),
+      text: z.string(),
+      backed_by: z.array(z.string()).default([]),
+    }),
+  ),
+});
+
+/** A summary the applicant approved, and the "project:bullet" pairs that prove it. */
+export interface ApprovedSummary {
+  id: string;
+  text: string;
+  backedBy: string[];
+}
 
 const InvariantsFile = z.object({ invariants: z.array(z.string()).default([]) });
 
@@ -87,6 +105,15 @@ export function loadSkills(root: string, track: string): string[] {
   } catch {
     return [];
   }
+}
+
+/** The track's approved summaries, or none when there is no such file. */
+export function loadSummaries(root: string, track: string): ApprovedSummary[] {
+  const file = path.join(root, "content", "summaries.yml");
+  if (!existsSync(file)) return [];
+  return SummariesFile.parse(yaml.load(readFileSync(file, "utf8")))
+    .summaries.filter((s) => s.track === track)
+    .map((s) => ({ id: s.id, text: s.text, backedBy: s.backed_by }));
 }
 
 /** The applicant's own notes on how their resumes should read, or "". */

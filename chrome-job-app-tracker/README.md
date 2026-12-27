@@ -23,18 +23,18 @@ Two parts, one thin and one doing the work:
   in: simple rules at once, then the model corrects them a second or two later
   (`POST /api/read`). It shows a box for the posting text only when the page had
   none to read. It validates with Zod and POSTs to the local server. When the
-  save is done it widens to show the finished resume beside its notes: what to
-  check before applying, interview prep, and what would make the next resume
-  stronger. Opening a saved posting shows the same. Any site could
+  resume is done it widens to show it, and the notes fill in beside it a little
+  later: what to check before applying, interview prep, and what would make the
+  next resume stronger. Opening a saved posting shows the same. Any site could
   try to frame the form, so it stays blank without a one-time key that only the
   content script gets. Nothing in the browser writes files: browsers don't allow
   that.
 - `packages/server/` — local Bun server (default `http://127.0.0.1:8765`).
   Validates the capture, scaffolds via `@jat/core` (the same code `ja`
-  runs), runs a deterministic fit analysis against `content/projects.yml`,
-  verifies the starter resume build, and optionally asks a model for a
-  summary draft + bullet picks.
-- `packages/shared/` — Zod schemas, keyword scoring, `analyzeFit`, URL helpers,
+  runs), and tailors the resume: the model picks one approved summary and ranks
+  bullets, then code fills one page from the top of that list
+  (`src/tailor.ts`).
+- `packages/shared/` — Zod schemas and URL helpers,
   imported by everyone.
 - `packages/native-host/` — optional one-click server start/stop from the
   popup (see below).
@@ -177,8 +177,9 @@ ja share                   # update by hand; add/status/extension do it already
 | `JAT_IDLE_TIMEOUT_MS` | `10800000` (3h)                     | idle auto-shutdown in ms (`0` disables; any request resets the timer, captures defer it) |
 
 The model is DeepSeek, reached through ccez-words on this Mac, which adds the
-keyring's `deepseek` key (`keys key add deepseek`); this app never holds it. A
-save sends the posting, the bullet library, the skills list, and the invariants;
+key: the Command Code plan's first, then DeepSeek's own. This app never holds
+either. A save sends the posting, the bullet library, the approved summaries, the
+skills list, education, the invariants, and `tailoring.md`;
 opening the form sends the posting, the page's title and its address.
 Contact details are never sent.
 
@@ -192,9 +193,12 @@ applied; that takes about 0.3 s, and it stops itself after 3 idle hours. A serve
 started with `ja server` runs until you stop it.
 The popup shows a health dot plus copy buttons for both commands (the start
 command is built from the repo root the server reports, so it stays correct).
-Each save writes a tailored, one-page `resume.typ` and interview notes. Bullet
-ids and skills are filtered against the library in code, but the summary is the
-model's own wording: review it before sending.
+Each save writes a tailored, one-page `resume.typ` and interview notes. The
+model only chooses; every word on the resume comes from `content/`: bullets from
+`projects.yml`, skills from `skills.yml`, and the summary from `summaries.yml`,
+whose `backed_by` bullets always go on the page with it. Preferences the model
+should follow when choosing go in `content/tailoring.md`. The notes are the
+model's own wording, so check them.
 
 Automatic start and one-click start/stop (optional): `packages/native-host/install.sh --id <id>`
 registers this checkout as Chrome's native-messaging host; `ja install-host`

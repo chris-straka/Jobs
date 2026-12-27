@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { appendFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import {
@@ -13,7 +13,6 @@ import {
   SavedResponse,
   StatusRequest,
   StatusResponse,
-  analyzeFit,
 } from "@jat/shared";
 import { loadTrackerEnv, repoRoot, serverPort } from "./repo.js";
 
@@ -23,10 +22,6 @@ import {
   addApplication,
   buildResumes,
   findByUrl,
-  isPageOverflow,
-  loadApplicantFacts,
-  loadLibrary,
-  loadSkills,
   readApplicationStatus,
   parseFalsePositives,
   pushShare,
@@ -39,10 +34,11 @@ import {
   setApplicationStatus,
   writeFalsePositives,
 } from "@jat/core";
-import type { BulletRef, ModelSuggestion } from "@jat/shared";
-import { autoDraftEnabled, buildResumeTyp, dropOneBullet, TIGHT_KNOBS } from "./draft.js";
-import { suggest } from "./model.js";
+import type { BuildReport } from "@jat/core";
+import { autoDraftEnabled } from "./draft.js";
+import { modelConfigFromEnv } from "./model.js";
 import { readJob } from "./read.js";
+import { type Choice, tailorNotes, tailorResume } from "./tailor.js";
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 
@@ -53,6 +49,8 @@ const BODY_LIMIT = 2 * 1024 * 1024;
 const progress = new Map<string, { stage: string; at: number }>();
 /** In-flight model runs by clientId, so POST /api/cancel can kill them. */
 const runs = new Map<string, AbortController>();
+/** Folders whose notes are still being written. */
+const writingNotes = new Set<string>();
 const PROGRESS_TTL_MS = 10 * 60 * 1000;
 
 /**
@@ -68,6 +66,21 @@ export function idleTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return DEFAULT_IDLE_TIMEOUT_MS;
   return n;
+}
+
+/** Adds the notes when they are ready; the resume is already usable without them. */
+function writeNotes(
+  root: string,
+  folder: string,
+  about: Choice & { region: string; description: string },
+): void {
+  writingNotes.add(folder);
+  void tailorNotes({ root, ...about })
+    .then((notes) => appendFile(path.join(root, folder, "notes.md"), `\n${notes}\n`))
+    .catch((err: unknown) => {
+      console.error(`notes failed for ${folder}:`, err instanceof Error ? err.message : err);
+    })
+    .finally(() => writingNotes.delete(folder));
 }
 
 function formatIdle(ms: number): string {
@@ -157,7 +170,11 @@ function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerRes
   }
   const pdf = resumePdfPath(root, folder.data);
   if (url.pathname === "/api/saved") {
-    const saved: SavedResponse = { resume: pdf !== null, notes: readNotes(root, folder.data) };
+    const saved: SavedResponse = {
+      resume: pdf !== null,
+      notes: readNotes(root, folder.data),
+      writing: writingNotes.has(folder.data),
+    };
     sendPrivate(res, "application/json", JSON.stringify(saved));
   } else if (pdf && url.pathname === "/api/saved/resume.pdf") {
     sendPrivate(res, "application/pdf", readFileSync(pdf));
@@ -179,9 +196,9 @@ function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerRes
  * `GET /api/progress?client=` (live capture stages),
  * `POST /api/cancel` (kill a running capture by clientId), `OPTIONS`
  * preflight, plus resolve/status. A capture scaffolds via `@jat/core`
- * (the same code `ja` runs), scores fit against the bullet library,
- * verifies the build, and optionally asks the model. Failures surface as
- * 400 (bad payload) or 500 (scaffold failed).
+ * (the same code `ja` runs), tailors the resume, and answers once it is
+ * built; notes follow in the background. Failures surface as 400 (bad
+ * payload) or 500 (nothing saved).
  */
 export function startServer(
   opts: {
@@ -208,7 +225,7 @@ export function startServer(
     idleTimer = undefined;
     // Never die mid-capture: an open request, a registered model run, or
     // a fresh progress stage means someone is still working.
-    if (inFlight > 0 || runs.size > 0) {
+    if (inFlight > 0 || runs.size > 0 || writingNotes.size > 0) {
       armIdle();
       return;
     }
@@ -377,140 +394,50 @@ export function startServer(
           return;
         }
         const clientId = parsed.data.clientId;
-        const started = Date.now();
         try {
           setStage(clientId, "scaffold");
           const { folder } = addApplication(root, parsed.data);
           try {
-            const library = loadLibrary(root);
-            const facts = loadApplicantFacts(root, parsed.data.region);
-            setStage(clientId, "fit");
-            const fit = analyzeFit(parsed.data.description, library);
-            setStage(clientId, "build");
-            let build = buildResumes(root, [folder]);
-            const draft = {
-              written: false,
-              summary: null as string | null,
-              bullets: 0,
-              elapsedMs: 0,
-            };
-            const notes = { written: false };
-            setStage(clientId, "model");
-            // Registered for POST /api/cancel: aborting reports the run as
-            // cancelled, and the atomic-save check below rolls the folder back.
-            const run = new AbortController();
-            if (clientId) runs.set(clientId, run);
-            let model: ModelSuggestion;
-            try {
-              model = await suggest(parsed.data.description, library, undefined, {
-                invariants: facts.invariants,
-                education: facts.education,
-                skills: loadSkills(root, parsed.data.track),
-                signal: run.signal,
-              });
-            } finally {
-              if (clientId) runs.delete(clientId);
-            }
-            if (
-              autoDraftEnabled() &&
-              !model.disabled &&
-              model.summary &&
-              model.bullets.length > 0
-            ) {
-              setStage(clientId, "draft");
-              // The model read the posting, so its ranking decides what is cut
-              // last; keyword fit only orders projects it didn't pick.
-              const fitOrder = [
-                ...new Set([
-                  ...model.bullets.map((b) => b.project),
-                  ...fit.projects.map((p) => p.id),
-                ]),
-              ];
-              const base = {
-                track: parsed.data.track,
-                region: parsed.data.region,
-                summary: model.summary,
-                skills: model.skills,
-                fitOrder,
-              };
+            const { track, region, description } = parsed.data;
+            let build: BuildReport;
+            if (autoDraftEnabled() && modelConfigFromEnv()) {
+              setStage(clientId, "model");
+              // Registered for POST /api/cancel.
+              const run = new AbortController();
+              if (clientId) runs.set(clientId, run);
               try {
-                // Knobs before cuts (per AGENTS.md): the tightened draft
-                // first, then one bullet at a time off the weakest project.
-                let bullets: BulletRef[] = model.bullets;
-                await writeFile(
-                  path.join(root, folder, "resume.typ"),
-                  buildResumeTyp({ ...base, bullets }),
+                const made = await tailorResume(
+                  { root, folder, track, region, description },
+                  { signal: run.signal },
                 );
-                build = buildResumes(root, [folder]);
-                if (isPageOverflow(build)) {
-                  setStage(clientId, "fit-page");
-                  await writeFile(
-                    path.join(root, folder, "resume.typ"),
-                    buildResumeTyp({ ...base, bullets }, TIGHT_KNOBS),
-                  );
-                  build = buildResumes(root, [folder]);
+                build = made.build;
+                if (!build.ok) throw new Error(build.lines.join(" ").trim());
+                writeNotes(root, folder, { ...made.pick, region, description });
+              } catch (err) {
+                // All or nothing: a save without its tailored resume leaves no
+                // folder and no tracker row, so the next try starts clean.
+                try {
+                  removeApplication(root, folder);
+                } catch (undo) {
+                  console.error(`rollback failed for ${folder}:`, undo);
                 }
-                while (isPageOverflow(build) && bullets.length > 4) {
-                  bullets = dropOneBullet(bullets, fitOrder);
-                  await writeFile(
-                    path.join(root, folder, "resume.typ"),
-                    buildResumeTyp({ ...base, bullets }, TIGHT_KNOBS),
-                  );
-                  build = buildResumes(root, [folder]);
-                }
-                draft.written = true;
-                draft.summary = model.summary;
-                draft.bullets = bullets.length;
-              } catch (err) {
-                draft.written = false;
-                console.error(
-                  `auto-draft failed for ${folder}:`,
-                  err instanceof Error ? err.message : err,
-                );
+                const reason = run.signal.aborted
+                  ? "cancelled by user"
+                  : err instanceof Error
+                    ? err.message
+                    : String(err);
+                takeStage(clientId);
+                json(res, 500, {
+                  error: `tailoring failed — ${reason.slice(0, 200)}; nothing saved`,
+                });
+                return;
+              } finally {
+                if (clientId) runs.delete(clientId);
               }
+            } else {
+              setStage(clientId, "build");
+              build = buildResumes(root, [folder]);
             }
-            if (autoDraftEnabled() && !model.disabled && model.notes) {
-              setStage(clientId, "notes");
-              try {
-                const notesPath = path.join(root, folder, "notes.md");
-                const template = await readFile(notesPath, "utf8");
-                await writeFile(notesPath, `${template}\n${model.notes.trim()}\n`);
-                notes.written = true;
-              } catch (err) {
-                console.error(
-                  `notes failed for ${folder}:`,
-                  err instanceof Error ? err.message : err,
-                );
-              }
-            }
-            // Atomic save: when tailoring was attempted, a capture that
-            // can't produce a tailored, compiling resume leaves nothing
-            // behind — no folder, no tracker row — so the next save starts
-            // clean instead of hitting a duplicate. Untouched otherwise:
-            // without tailoring the scaffold stands and reports its build.
-            const tailoringAttempted = autoDraftEnabled() && !model.disabled;
-            const usable = !tailoringAttempted || (draft.written && build.ok);
-            if (!usable) {
-              const reason =
-                (model.raw ?? "")
-                  .split("\n")
-                  .map((l) => l.trim())
-                  .find((l) => l.length > 0) ?? "no output";
-              try {
-                removeApplication(root, folder);
-              } catch (err) {
-                console.error(
-                  `rollback failed for ${folder}:`,
-                  err instanceof Error ? err.message : err,
-                );
-              }
-              takeStage(clientId);
-              json(res, 500, {
-                error: `tailoring failed — ${reason.slice(0, 200)}; nothing saved`,
-              });
-              return;
-            }
-            draft.elapsedMs = Date.now() - started;
             shareInBackground(root);
             takeStage(clientId);
             json(
@@ -520,10 +447,6 @@ export function startServer(
                 folder,
                 buildOk: build.ok,
                 buildOutput: build.lines.join("\n"),
-                fit,
-                model,
-                draft,
-                notes,
               }),
             );
           } catch (err) {

@@ -17,5 +17,3 @@ describe("CaptureRequest", () => {
     expect(CaptureRequest.safeParse({ ...base, description: "too short" }).success).toBe(false);
   });
 });
-
-describe("analyzeFit", () => {});

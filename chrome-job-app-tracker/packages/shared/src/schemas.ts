@@ -34,56 +34,10 @@ export type CancelRequest = z.infer<typeof CancelRequest>;
 export const CancelResponse = z.object({ cancelled: z.boolean() });
 export type CancelResponse = z.infer<typeof CancelResponse>;
 
-export const ProjectFit = z.object({
-  id: z.string(),
-  name: z.string(),
-  /** Fraction of the posting's keyword set covered by this project (0–1). */
-  score: z.number(),
-  matched: z.array(z.string()),
-});
-export type ProjectFit = z.infer<typeof ProjectFit>;
-
-/** Deterministic fit report: no model involved. */
-export const FitReport = z.object({
-  projects: z.array(ProjectFit),
-  /** Posting keywords absent from the whole bullet library. */
-  gaps: z.array(z.string()),
-  libraryBullets: z.number(),
-});
-export type FitReport = z.infer<typeof FitReport>;
-
-/** Optional model suggestions. `disabled` when no model is configured. */
-export const ModelSuggestion = z.object({
-  disabled: z.boolean(),
-  summary: z.string().nullable(),
-  /** Bullet ids, filtered against the library — unknown ids are dropped. */
-  bullets: z.array(BulletRef),
-  /** The track's skills with the posting's stack first; empty keeps the default. */
-  skills: z.array(z.string()).default([]),
-  gaps: z.array(z.string()),
-  /** Markdown for notes.md: missing skills, interview prep, other notes. */
-  notes: z.string().nullable(),
-  raw: z.string().nullable(),
-});
-export type ModelSuggestion = z.infer<typeof ModelSuggestion>;
-
 export const CaptureResponse = z.object({
   folder: z.string(),
   buildOk: z.boolean(),
   buildOutput: z.string(),
-  fit: FitReport,
-  model: ModelSuggestion,
-  draft: z.object({
-    written: z.boolean(),
-    summary: z.string().nullable(),
-    /** Bullets in the final resume.typ — fewer than suggested after trimming. */
-    bullets: z.number(),
-    /** Whole-capture wall time for the result receipt. */
-    elapsedMs: z.number(),
-  }),
-  notes: z.object({
-    written: z.boolean(),
-  }),
 });
 
 /** Live capture stage for GET /api/progress?client=. */
@@ -126,6 +80,8 @@ export const SavedResponse = z.object({
   /** Whether there is a finished PDF. */
   resume: z.boolean(),
   notes: z.array(NoteSection),
+  /** More notes are on their way. */
+  writing: z.boolean().default(false),
 });
 export type SavedResponse = z.infer<typeof SavedResponse>;
 

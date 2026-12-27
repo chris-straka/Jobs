@@ -3,7 +3,8 @@ import type { BulletRef } from "@jat/shared";
 export interface DraftInput {
   track: string;
   region: string;
-  summary: string;
+  /** Left out, the template prints the track's default. */
+  summary?: string;
   /** Every skill in the order to show; empty keeps the track default. */
   skills?: string[];
   bullets: BulletRef[];
@@ -79,6 +80,7 @@ export function buildResumeTyp(input: DraftInput, knobs?: DraftKnobs): string {
     .map(([id, ids]) => `    (id: "${id}", bullets: (${ids.map((b) => `"${b}"`).join(", ")},)),`)
     .join("\n");
 
+  const summary = input.summary ? `  summary: "${esc(input.summary)}",\n` : "";
   const skills = input.skills?.length
     ? `  skills: (${skillLines(input.skills)
         .map((l) => `"${esc(l)}",`)
@@ -90,36 +92,10 @@ export function buildResumeTyp(input: DraftInput, knobs?: DraftKnobs): string {
 #resume(
   track: "${input.track}",
   region: "${input.region}",
-  summary: "${esc(input.summary)}",
-${skills}  projects: (
+${summary}${skills}  projects: (
 ${projects}
   ),
 ${knobLines(knobs)})`;
-}
-
-/**
- * Trim primitive for the fit loop: drops the last bullet of the
- * lowest-ranked project holding more than one, else drops the whole
- * lowest-ranked project. Never drops the final bullet.
- */
-export function dropOneBullet(bullets: BulletRef[], fitOrder: string[]): BulletRef[] {
-  if (bullets.length <= 1) return bullets;
-  const rank = (p: string): number => {
-    const i = fitOrder.indexOf(p);
-    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
-  };
-  const projects = [...new Set(bullets.map((b) => b.project))].sort((a, b) => rank(b) - rank(a));
-  for (const p of projects) {
-    const ids = bullets.filter((b) => b.project === p);
-    if (ids.length > 1) {
-      const drop = ids[ids.length - 1];
-      return bullets.filter((b) => b !== drop);
-    }
-  }
-  // Descending rank: projects[0] is the lowest fit — drop it whole.
-  const dropProject = projects[0];
-  const kept = bullets.filter((b) => b.project !== dropProject);
-  return kept.length > 0 ? kept : bullets;
 }
 
 /** Auto-draft is the point of capture: opt out with `JAT_AUTO_DRAFT=0`. */

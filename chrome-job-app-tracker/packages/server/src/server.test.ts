@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addApplication, loadLibrary } from "@jat/core";
+import { addApplication } from "@jat/core";
 import type { SavedResponse } from "@jat/shared";
 import { repoRoot } from "./repo.js";
-import { modelConfigFromEnv, suggest } from "./model.js";
+import { modelConfigFromEnv } from "./model.js";
 import { startServer } from "./index.js";
 
 const REAL_ROOT = repoRoot();
@@ -16,7 +16,7 @@ const JD =
 
 const fixtures: string[] = [];
 
-// Model settings the suite must never inherit: the HTTP tests call suggest()
+// Model settings the suite must never inherit: the HTTP tests tailor
 // with live config, and an unset URL means the real DeepSeek route.
 const MODEL_KEYS = [
   "MODEL_API_URL",
@@ -60,63 +60,8 @@ async function mkFixture(): Promise<string> {
 }
 
 describe("model", () => {
-  it("is disabled by an empty URL and never calls the network", async () => {
+  it("is turned off by an empty URL", () => {
     expect(modelConfigFromEnv({ MODEL_API_URL: "" })).toBeNull();
-    const lib = loadLibrary(REAL_ROOT);
-    const s = await suggest(JD, lib, null);
-    expect(s).toEqual({
-      disabled: true,
-      summary: null,
-      bullets: [],
-      skills: [],
-      gaps: [],
-      notes: null,
-      raw: null,
-    });
-  });
-
-  it("parses bullets, skills, gaps, and notes, dropping anything unknown", async () => {
-    const lib = loadLibrary(REAL_ROOT);
-    const canned = {
-      summary: "Backend engineer.",
-      bullets: [
-        { project: "telemetry", id: "arch" },
-        { project: "telemetry", id: "nope" },
-        { project: "nope", id: "arch" },
-        { project: "dbmodel", id: "sql" },
-      ],
-      skills: ["Kafka", "Rust", "SQL"],
-      gaps: ["Angular", 7],
-      notes:
-        "## What's missing\n\nAngular.\n\n## Interview prep\n\nLeetCode.\n\n## Notes\n\nApply fast.\n",
-    };
-    const prevFetch = globalThis.fetch;
-    let sent = "";
-    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
-      sent = String(init.body);
-      return {
-        ok: true,
-        json: async () => ({ choices: [{ message: { content: JSON.stringify(canned) } }] }),
-      };
-    }) as unknown as typeof fetch;
-    try {
-      const cfg = { url: "http://model.test", key: "k", model: "m" };
-      const s = await suggest(JD, lib, cfg, { skills: ["SQL", "Docker", "Kafka"] });
-      // Every project reaches the model, not just the first few.
-      for (const p of lib) expect(sent).toContain(`${p.id} (`);
-      // Reordered from the real list: invented skills out, unmentioned ones kept.
-      expect(s.skills).toEqual(["Kafka", "SQL", "Docker"]);
-      expect(s.disabled).toBe(false);
-      expect(s.summary).toBe("Backend engineer.");
-      expect(s.bullets).toEqual([
-        { project: "telemetry", id: "arch" },
-        { project: "dbmodel", id: "sql" },
-      ]);
-      expect(s.gaps).toEqual(["Angular"]);
-      expect(s.notes).toContain("## Interview prep");
-    } finally {
-      globalThis.fetch = prevFetch;
-    }
   });
 });
 
@@ -257,25 +202,27 @@ describe("resolve + status", () => {
 });
 
 describe("capture end to end", () => {
-  it("trims a 9-bullet draft to one page and writes model notes", async () => {
+  it("uses the approved summary with its proof, fits one page, and adds notes later", async () => {
     const tmp = await mkFixture();
+    await writeFile(
+      path.join(tmp, "content", "summaries.yml"),
+      `summaries:
+  - { id: other, track: swe, text: "Not this one." }
+  - { id: data, track: swe, text: "Engineer who proves it.", backed_by: ["dbmodel:sql"] }
+`,
+    );
+    const telemetry = ["arch", "api-relay", "ai-pipeline", "ci", "terraform", "observability"];
     const canned = {
-      summary: "Backend engineer with Kafka and SQL experience.",
+      summary: "data",
       bullets: [
-        { project: "telemetry", id: "arch" },
-        { project: "telemetry", id: "api-relay" },
-        { project: "telemetry", id: "ai-pipeline" },
-        { project: "telemetry", id: "ci" },
-        { project: "telemetry", id: "terraform" },
-        { project: "telemetry", id: "observability" },
-        { project: "dbmodel", id: "sql" },
-        { project: "dbmodel", id: "integrity" },
+        { project: "telemetry", id: "nope" },
+        { project: "nope", id: "arch" },
+        ...telemetry.map((id) => ({ project: "telemetry", id })),
+        ...["mtls", "outbox", "dlq", "tracing"].map((id) => ({ project: "telemetry", id })),
         { project: "hci", id: "prototypes" },
       ],
-      skills: ["Kafka", "SQL"],
-      gaps: ["Angular"],
-      notes:
-        "## What's missing\n\nAngular.\n\n## Interview prep\n\nSystem design.\n\n## Notes\n\nApply fast.\n",
+      skills: ["Kafka", "Invented", "SQL"],
+      notes: "## Before you apply\n- Check.\n\n## Interview prep\n- System design.",
     };
     process.env.MODEL_API_URL = "http://model.test";
     process.env.MODEL_API_KEY = "k";
@@ -313,34 +260,33 @@ describe("capture end to end", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        folder: string;
-        buildOk: boolean;
-        draft: { written: boolean; bullets: number };
-        notes: { written: boolean };
-      };
+      const body = (await res.json()) as { folder: string; buildOk: boolean };
       expect(body.buildOk).toBe(true);
-      expect(body.draft.written).toBe(true);
-      // Nine suggested, fewer kept: the loop cut to fit one page.
-      expect(body.draft.bullets).toBeLessThan(9);
-      expect(body.draft.bullets).toBeGreaterThanOrEqual(4);
-      expect(body.notes).toEqual({ written: true });
       const typ = await readFile(path.join(tmp, body.folder, "resume.typ"), "utf8");
+      expect(typ).toContain('summary: "Engineer who proves it."');
       expect(typ).toContain('skills: ("Kafka, SQL, ');
-      // The model's first pick leads and survives the cuts.
-      expect(typ.indexOf('"telemetry"')).toBeGreaterThan(0);
-      expect(typ.indexOf('"telemetry"')).toBeLessThan(typ.indexOf('"dbmodel"'));
-      const notesMd = await readFile(path.join(tmp, body.folder, "notes.md"), "utf8");
-      expect(notesMd).toContain("# Acme — Backend Engineer");
-      expect(notesMd).toContain("## Interview prep");
+      expect(typ).not.toContain("nope");
+      expect(typ).not.toContain("Invented");
+      // The bullet behind the summary leads; what ranked last was cut.
+      expect(typ.indexOf('"dbmodel"')).toBeLessThan(typ.indexOf('"telemetry"'));
+      expect(typ).toContain('"arch"');
+      expect(typ).not.toContain('"tracing"');
       // The form shows both; no web page may read them.
       const saved = (rest: string, folder = body.folder): Promise<Response> =>
         fetch(`${base}/api/saved${rest}?folder=${encodeURIComponent(folder)}`);
-      const shown = await saved("");
+      let shown = await saved("");
       expect(shown.headers.get("access-control-allow-origin")).toBeNull();
-      const { resume, notes } = (await shown.json()) as SavedResponse;
-      expect(resume).toBe(true);
-      expect(notes.map((n) => n.title)).toEqual(["What's missing", "Interview prep", "Notes"]);
+      let now = (await shown.json()) as SavedResponse;
+      expect(now.resume).toBe(true);
+      for (let i = 0; now.writing && i < 100; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        shown = await saved("");
+        now = (await shown.json()) as SavedResponse;
+      }
+      expect(now.notes.map((n) => n.title)).toEqual(["Before you apply", "Interview prep"]);
+      const notesMd = await readFile(path.join(tmp, body.folder, "notes.md"), "utf8");
+      expect(notesMd).toContain("# Acme — Backend Engineer");
+      expect(notesMd).toContain("## Interview prep");
       const pdf = await saved("/resume.pdf");
       expect(pdf.headers.get("access-control-allow-origin")).toBeNull();
       expect(await pdf.text()).toStartWith("%PDF-");

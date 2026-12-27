@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { buildResumeTyp, dropOneBullet } from "./draft.js";
+import { buildResumeTyp } from "./draft.js";
 
 describe("buildResumeTyp", () => {
   it("groups bullets by project in fit order and escapes the summary", () => {
@@ -22,14 +22,5 @@ describe("buildResumeTyp", () => {
     expect(dfs).toBeGreaterThan(tele);
     expect(out).toContain('bullets: ("arch", "store-forward",)');
     expect(out).toContain('track: "swe"');
-  });
-});
-
-describe("draft fit", () => {
-  const fitOrder = ["telemetry", "dbmodel", "hci"];
-
-  it("never drops the final bullet", () => {
-    const one = [{ project: "telemetry", id: "arch" }];
-    expect(dropOneBullet(one, fitOrder)).toEqual(one);
   });
 });

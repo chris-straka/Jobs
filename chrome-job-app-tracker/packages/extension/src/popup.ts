@@ -612,6 +612,24 @@ function renderNotes(sections: NoteSection[]): void {
  *
  * @returns false when there is nothing to show
  */
+const NOTES_POLL_MS = 2000;
+
+/** Shows the notes there are, and fills in the rest when they are written. */
+function showNotes(folder: string, saved: SavedResponse): void {
+  renderNotes(saved.notes);
+  if (!saved.writing) return;
+  const wait = document.createElement("p");
+  wait.textContent = "Writing notes…";
+  el("notes").append(wait);
+  window.setTimeout(() => {
+    fetch(`${serverBase()}/api/saved?folder=${encodeURIComponent(folder)}`, {
+      signal: AbortSignal.timeout(5000),
+    })
+      .then(async (res) => showNotes(folder, SavedResponse.parse(await res.json())))
+      .catch(() => wait.remove()); // server gone: the resume still stands
+  }, NOTES_POLL_MS);
+}
+
 async function loadSaved(folder: string): Promise<boolean> {
   const query = `?folder=${encodeURIComponent(folder)}`;
   const get = (path: string): Promise<Response> =>
@@ -628,7 +646,7 @@ async function loadSaved(folder: string): Promise<boolean> {
     const link = el("resume") as HTMLAnchorElement;
     link.href = `${serverBase()}/api/saved/resume.pdf${query}`;
     link.replaceChildren(img);
-    renderNotes(saved.notes);
+    showNotes(folder, saved);
     return true;
   } catch {
     return false; // older or stopped server: the saved line alone still stands
@@ -695,7 +713,7 @@ async function conflictMatches(
 }
 
 /** The server's capture stages, in the order they run. */
-const STAGES = ["scaffold", "fit", "build", "model", "draft", "fit-page", "notes"];
+const STAGES = ["scaffold", "build", "model"];
 
 /** Fills the bar to this stage; it never empties again mid-save. */
 function setProgress(stage: string): void {
@@ -712,18 +730,10 @@ function stageLabel(stage: string): string | null {
   switch (stage) {
     case "scaffold":
       return "Saving posting…";
-    case "fit":
-      return "Scoring project fit…";
     case "build":
       return "Building default resume…";
     case "model":
       return "Tailoring to this posting…";
-    case "draft":
-      return "Drafting tailored resume…";
-    case "fit-page":
-      return "Fitting one page…";
-    case "notes":
-      return "Writing interview notes…";
     default:
       return null;
   }
@@ -781,7 +791,7 @@ function setSavingUI(savingNow: boolean): void {
 
 /**
  * Validates the form client-side, POSTs to the capture server, and renders
- * the folder, build state, fit report, and any model suggestions.
+ * the folder and build state.
  */
 async function save(): Promise<void> {
   if (reading) {
