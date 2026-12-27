@@ -4,6 +4,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addApplication, loadLibrary } from "@jat/core";
+import type { SavedResponse } from "@jat/shared";
 import { repoRoot } from "./repo.js";
 import { modelConfigFromEnv, suggest } from "./model.js";
 import { startServer } from "./index.js";
@@ -332,6 +333,21 @@ describe("capture end to end", () => {
       const notesMd = await readFile(path.join(tmp, body.folder, "notes.md"), "utf8");
       expect(notesMd).toContain("# Acme — Backend Engineer");
       expect(notesMd).toContain("## Interview prep");
+      // The form shows both; no web page may read them.
+      const saved = (rest: string, folder = body.folder): Promise<Response> =>
+        fetch(`${base}/api/saved${rest}?folder=${encodeURIComponent(folder)}`);
+      const shown = await saved("");
+      expect(shown.headers.get("access-control-allow-origin")).toBeNull();
+      const { resume, notes } = (await shown.json()) as SavedResponse;
+      expect(resume).toBe(true);
+      expect(notes.map((n) => n.title)).toEqual(["What's missing", "Interview prep", "Notes"]);
+      const pdf = await saved("/resume.pdf");
+      expect(pdf.headers.get("access-control-allow-origin")).toBeNull();
+      expect(await pdf.text()).toStartWith("%PDF-");
+      const png = await saved("/resume.png");
+      expect(png.headers.get("content-type")).toBe("image/png");
+      expect((await png.arrayBuffer()).byteLength).toBeGreaterThan(10000);
+      expect((await saved("", "applications/..")).status).toBe(400);
       // Finished captures leave no stage behind.
       const gone = await fetch(`${base}/api/progress?client=test-client-1`);
       expect(gone.status).toBe(404);

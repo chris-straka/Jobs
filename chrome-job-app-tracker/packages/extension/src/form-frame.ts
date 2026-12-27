@@ -4,4 +4,4 @@
 export const FORM_KEY = "formKey";
 
 /** Form to page. The page sees these too, so they say nothing private. */
-export type FormMessage = { jat: "size"; height: number } | { jat: "close" };
+export type FormMessage = { jat: "size"; height: number; wide: boolean } | { jat: "close" };

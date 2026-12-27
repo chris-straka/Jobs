@@ -2,6 +2,8 @@ import {
   CaptureRequest,
   CaptureResponse,
   JobReadResponse,
+  type NoteSection,
+  SavedResponse,
   type Track,
   PENDING_POSTING_KEY,
   PENDING_POSTING_TTL_MS,
@@ -116,7 +118,7 @@ function placeClose(row: "save-row" | "result-actions" | "empty-state"): void {
   const close = el("close");
   const label = row === "save-row" ? "Cancel" : "Close";
   close.querySelector("span")!.textContent = label;
-  close.title = row === "save-row" ? label : "";
+  close.title = row === "empty-state" ? "" : label;
   close.hidden = !framed;
   el(row).append(close);
 }
@@ -389,13 +391,15 @@ async function currentTab(): Promise<chrome.tabs.Tab> {
  */
 async function resolvePosting(
   tabUrl: string,
-): Promise<{ folder: string; description: string | null } | null> {
+): Promise<{ folder: string; description: string | null; applied: boolean } | null> {
   if (!tabUrl) return null;
   try {
     const res = await fetch(`${serverBase()}/api/resolve?url=${encodeURIComponent(tabUrl)}`);
     const parsed = ResolveResponse.safeParse(await res.json());
     if (parsed.success && parsed.data.folder) {
-      return { folder: parsed.data.folder, description: parsed.data.description ?? null };
+      const { folder, description, status } = parsed.data;
+      const applied = !!status && status !== "draft";
+      return { folder, description: description ?? null, applied };
     }
     return null;
   } catch {
@@ -407,6 +411,7 @@ async function resolvePosting(
 /** Restores stored prefs and, when the tab allows it, prefills the posting. */
 async function prefill(): Promise<void> {
   el("result").hidden = true;
+  document.documentElement.classList.remove("wide");
   const stored = await chrome.storage.local.get(["server", "serverRoot"]);
   serverBaseUrl =
     typeof stored.server === "string" ? stored.server.replace(/\/$/, "") : DEFAULT_SERVER;
@@ -513,19 +518,22 @@ async function prefill(): Promise<void> {
   const known = await resolvePosting(tabUrl);
   const mark = el("mark-applied") as HTMLButtonElement;
   if (detected && known && samePostingText(description, known.description)) {
-    showSavedState(known.folder);
+    await showSavedState(known.folder, true, known.applied);
   } else {
     mark.disabled = true;
     mark.title = "Save this posting first";
     const note = el("recycled-note");
     if (known) {
-      // No saved text to compare (older server, unreadable file): report
-      // the save without claiming the text changed.
-      note.textContent =
+      const see = document.createElement("button");
+      see.type = "button";
+      see.textContent = "Show it";
+      see.addEventListener("click", () => void showSavedState(known.folder, true, known.applied));
+      note.replaceChildren(
         known.description === null
-          ? `This URL was saved before as ${known.folder}.`
-          : `This URL was saved before as ${known.folder} — but the text changed, ` +
-            `so this looks like a new posting.`;
+          ? "You saved a job at this address before."
+          : "You saved a job at this address before, but the text has changed since.",
+        see,
+      );
       note.hidden = false;
     } else {
       note.hidden = true;
@@ -552,7 +560,8 @@ function renderLinks(folder: string): void {
   const vs = document.createElement("a");
   vs.id = "open-saved";
   vs.href = `vscode://file${abs}`;
-  vs.textContent = "Open in VS Code";
+  vs.textContent = "Edit";
+  vs.title = "Open the folder in VS Code";
   // Protocol clicks fail silently when VS Code isn't installed: nothing
   // handles the link, so the popup never loses focus. No blur within the
   // window means the handoff went nowhere — say so instead of nothing.
@@ -566,85 +575,107 @@ function renderLinks(folder: string): void {
   links.append(vs);
 }
 
+/** Notes are the model's markdown: lists and bold, put in as text only. */
+function renderNotes(sections: NoteSection[]): void {
+  const inline = (to: HTMLElement, text: string): HTMLElement => {
+    text.split(/\*\*(.+?)\*\*/).forEach((part, i) => {
+      const bold = i % 2 === 1;
+      const node = bold ? document.createElement("strong") : document.createTextNode("");
+      node.textContent = part.replace(/[*`]/g, "");
+      to.append(node);
+    });
+    return to;
+  };
+  el("notes").replaceChildren(
+    ...sections.flatMap(({ title, text }) => {
+      const heading = document.createElement("h2");
+      heading.textContent = title;
+      const out: HTMLElement[] = [heading];
+      for (const line of text.split("\n").filter((l) => l.trim())) {
+        const point = /^\s*(?:[-*]|\d+\.)\s+(.*)/.exec(line);
+        if (!point) {
+          out.push(inline(document.createElement("p"), line));
+          continue;
+        }
+        let list = out[out.length - 1];
+        if (list.tagName !== "UL") out.push((list = document.createElement("ul")));
+        list.append(inline(document.createElement("li"), point[1]));
+      }
+      return out;
+    }),
+  );
+}
+
 /**
- * Tracked URL, unchanged text: the posting is already saved, so there is
- * no form — just the opener link and an enabled Mark applied. The save
- * collision path passes markEnabled=false when the form text does not
- * match the folder, so a same-slug different posting is never one click
- * away from being marked applied.
+ * The finished resume and its notes, loaded before anything is shown so the
+ * view opens once at its full size.
+ *
+ * @returns false when there is nothing to show
  */
-function showSavedState(folder: string, markEnabled = true): void {
+async function loadSaved(folder: string): Promise<boolean> {
+  const query = `?folder=${encodeURIComponent(folder)}`;
+  const get = (path: string): Promise<Response> =>
+    fetch(`${serverBase()}/api/saved${path}${query}`, { signal: AbortSignal.timeout(5000) });
+  try {
+    const saved = SavedResponse.parse(await (await get("")).json());
+    if (!saved.resume) return false;
+    const picture = await get("/resume.png");
+    if (!picture.ok) return false;
+    const img = new Image();
+    img.alt = "Your resume for this job";
+    img.src = URL.createObjectURL(await picture.blob());
+    await img.decode();
+    const link = el("resume") as HTMLAnchorElement;
+    link.href = `${serverBase()}/api/saved/resume.pdf${query}`;
+    link.replaceChildren(img);
+    renderNotes(saved.notes);
+    return true;
+  } catch {
+    return false; // older or stopped server: the saved line alone still stands
+  }
+}
+
+/** Swap the form for what was saved: the resume beside its notes. */
+async function showSaved(
+  folder: string,
+  view: { title: string; mark: boolean; markHint: string; applied?: boolean; buildError?: string },
+): Promise<void> {
+  renderLinks(folder);
+  const failed = view.buildError !== undefined;
+  const loaded = !failed && (await loadSaved(folder));
   el("capture-form").hidden = true;
   el("empty-state").hidden = true;
-  el("result-title").textContent = "Already saved";
-  el("result").classList.remove("fail");
-  renderLinks(folder);
-  el("build-line").hidden = true;
-  el("build-output").hidden = true;
-  el("draft-line").hidden = true;
-  el("notes-line").hidden = true;
+  el("result-title").textContent = view.title;
+  el("result").classList.toggle("fail", failed);
+  el("build-line").hidden = !failed;
+  el("build-line").textContent = "Build failed";
+  el("build-output").hidden = !failed;
+  el("build-output").textContent = (view.buildError ?? "").split("\n").slice(0, 8).join("\n");
+  el("result-body").hidden = !loaded;
+  document.documentElement.classList.toggle("wide", loaded);
   placeClose("result-actions");
   const mark = el("mark-applied") as HTMLButtonElement;
-  mark.disabled = !markEnabled;
-  mark.title = markEnabled ? "" : "Saved posting differs — check the folder first";
+  mark.hidden = view.applied === true;
+  mark.disabled = !view.mark;
+  mark.title = view.mark ? "" : view.markHint;
   el("result").hidden = false;
-  // The saved state replaces the status box — never both.
+  // The saved view replaces the status box — never both.
   show("");
 }
 
 /**
- * Swap the form for the result: a merged title/build line, one draft line,
- * one notes line, the VS Code link at the bottom, and the (relocated) Mark
- * applied button. No dumps — the details live in the repo, not the popup.
+ * Tracked URL, unchanged text: already saved, so there is no form. The save
+ * collision path passes markEnabled=false when the form text does not
+ * match the folder, so a same-slug different posting is never one click
+ * away from being marked applied.
  */
-function showResult(
-  folder: string,
-  buildOk: boolean,
-  buildOutput: string,
-  model: { disabled: boolean; raw: string | null },
-  draft: { written: boolean; bullets: number; elapsedMs: number },
-  notes: { written: boolean },
-): void {
-  el("capture-form").hidden = true;
-  el("empty-state").hidden = true;
-  renderLinks(folder);
-  const buildLine = el("build-line");
-  if (buildOk) {
-    el("result-title").textContent = "Saved · one-page resume built";
-    buildLine.hidden = true;
-  } else {
-    el("result-title").textContent = "Saved";
-    buildLine.hidden = false;
-    buildLine.textContent = "Build failed";
-  }
-  el("result").classList.toggle("fail", !buildOk);
-  const output = el("build-output");
-  output.hidden = buildOk;
-  if (!buildOk) output.textContent = buildOutput.split("\n").slice(0, 8).join("\n");
-  const draftLine = el("draft-line");
-  if (model.disabled) {
-    draftLine.hidden = true;
-  } else {
-    draftLine.hidden = false;
-    draftLine.textContent = draft.written
-      ? `Tailored with ${draft.bullets} bullets in ${formatElapsed(draft.elapsedMs)} — review resume.typ before sending`
-      : `Tailoring failed — ${shortReason(model.raw)}`;
-  }
-  const notesLine = el("notes-line");
-  if (notes.written) {
-    notesLine.hidden = false;
-    notesLine.textContent = "Interview notes ready in notes.md";
-  } else {
-    notesLine.hidden = true;
-  }
-  placeClose("result-actions");
-  // Failed saves stay unmarked: nothing is ready to send.
-  const mark = el("mark-applied") as HTMLButtonElement;
-  mark.disabled = !buildOk;
-  mark.title = buildOk ? "" : "Fix the failed build first";
-  el("result").hidden = false;
-  // The result panel replaces the status box — never both.
-  show("");
+function showSavedState(folder: string, markEnabled = true, applied = false): Promise<void> {
+  return showSaved(folder, {
+    title: applied ? "Applied" : "Already saved",
+    mark: markEnabled && !applied,
+    applied,
+    markHint: "Saved posting differs — check the folder first",
+  });
 }
 
 let saving = false;
@@ -661,22 +692,6 @@ async function conflictMatches(
 ): Promise<boolean> {
   const known = await resolvePosting(tabUrl);
   return !!known && known.folder === folder && samePostingText(description, known.description);
-}
-
-/** First line of the failure record, or a fallback when there is none. */
-function shortReason(raw: string | null): string {
-  const first = (raw ?? "")
-    .split("\n")
-    .map((l) => l.trim())
-    .find((l) => l.length > 0);
-  return (first ?? "no output").slice(0, 160);
-}
-
-/** 83s, 1m 23s — the result receipt. */
-function formatElapsed(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
 /** The server's capture stages, in the order they run. */
@@ -893,9 +908,9 @@ async function save(): Promise<void> {
       const conflict = body as { folder?: unknown };
       if (typeof conflict?.folder === "string" && conflict.folder) {
         const markEnabled = await conflictMatches(tabUrl, description, conflict.folder);
+        await showSavedState(conflict.folder, markEnabled);
         saving = false;
         setSavingUI(false);
-        showSavedState(conflict.folder, markEnabled);
         return;
       }
     }
@@ -916,10 +931,16 @@ async function save(): Promise<void> {
     setSavingUI(false);
     return;
   }
-  const { folder, buildOk, buildOutput, model, draft, notes } = out.data;
+  const { folder, buildOk, buildOutput } = out.data;
+  // Failed builds stay unmarked: nothing is ready to send.
+  await showSaved(folder, {
+    title: buildOk ? "Resume ready" : "Saved",
+    mark: buildOk,
+    markHint: "Fix the failed build first",
+    buildError: buildOk ? undefined : buildOutput,
+  });
   saving = false;
   setSavingUI(false);
-  showResult(folder, buildOk, buildOutput, model, draft, notes);
 }
 
 async function markApplied(): Promise<void> {
@@ -1007,9 +1028,17 @@ function initFrame(): void {
     // Mid-save, Escape would hide a run that can't be seen again.
     if (ev.key === "Escape" && !saving) tellPage({ jat: "close" });
   });
+}
+
+/** Tell the page how much room this takes, from now on. */
+function reportSize(): void {
   const main = document.querySelector("main") as HTMLElement;
   new ResizeObserver(() => {
-    tellPage({ jat: "size", height: Math.ceil(main.getBoundingClientRect().height) });
+    tellPage({
+      jat: "size",
+      height: Math.ceil(main.getBoundingClientRect().height),
+      wide: document.documentElement.classList.contains("wide"),
+    });
   }).observe(main);
 }
 
@@ -1067,7 +1096,10 @@ function init(): void {
   });
   el("open-dashboard").addEventListener("click", () => void openDashboard());
   void (async () => {
-    await prefill();
+    // Wait a moment for which view it is, so a saved job doesn't open as the form.
+    const ready = prefill();
+    if (framed) void Promise.race([ready, new Promise((r) => setTimeout(r, 700))]).then(reportSize);
+    await ready;
     await checkHealth();
     await refreshNative();
     await initLinkedInClean();

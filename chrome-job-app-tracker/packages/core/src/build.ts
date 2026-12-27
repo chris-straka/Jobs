@@ -8,6 +8,9 @@ import { z } from "zod";
 import { personalDetail } from "./personal.js";
 import { SHARED_RESUME } from "./share.js";
 
+/** The file that gets sent. */
+export const RESUME_PDF = "chris-straka-resume.pdf";
+
 const ProjectsFile = z.object({
   projects: z.array(
     z.object({
@@ -129,7 +132,7 @@ export function buildResumes(
   const targets = inputs.map((a) => {
     const abs = path.isAbsolute(a) ? a : path.join(root, a);
     const dir = abs.endsWith(".typ") ? path.dirname(abs) : abs;
-    return { typ: path.join(dir, "resume.typ"), out: path.join(dir, "chris-straka-resume.pdf") };
+    return { typ: path.join(dir, "resume.typ"), out: path.join(dir, RESUME_PDF) };
   });
 
   for (const t of targets) {

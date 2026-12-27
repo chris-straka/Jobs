@@ -304,11 +304,6 @@
         box-shadow: 0 0 0 2px var(--accent);
       }
 
-      .btn-row {
-        display: flex;
-        gap: 8px;
-        margin-top: 12px;
-      }
       #close {
         width: auto;
       }
@@ -323,23 +318,27 @@
         gap: 6px;
         align-self: center;
       }
-      #save-row button {
+      #save-row button,
+      #result-actions #close {
+        flex: none;
         width: 38px;
         height: 38px;
         padding: 0;
       }
-      #save-row svg {
+      #save-row svg,
+      #result-actions #close svg {
         width: 18px;
         height: 18px;
       }
-      #save-row span {
+      #save-row span,
+      #result-actions #close span {
         position: absolute;
         width: 1px;
         height: 1px;
         overflow: hidden;
         clip-path: inset(50%);
       }
-      #close:not(#save-row > *) svg {
+      #empty-state #close svg {
         display: none;
       }
       #tile,
@@ -361,6 +360,14 @@
         font-size: 12px;
         background: color-mix(in srgb, var(--accent) 14%, var(--bg));
         border-radius: 10px;
+      }
+      .notice button {
+        width: auto;
+        margin-left: 6px;
+        padding: 0;
+        color: inherit;
+        text-decoration: underline;
+        background: none;
       }
       #progress {
         height: 4px;
@@ -412,25 +419,40 @@
         font-weight: 600;
       }
 
-      /* The result: a tick that draws itself, then what was made. */
-      #result {
-        text-align: center;
+      /* The result: a line that says so, then the resume beside its notes. */
+      .wide body {
+        width: 780px;
+      }
+      .framed.wide body {
+        flex-direction: column;
+        width: auto;
+      }
+      #result-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .wide #result-head {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        margin: -20px -20px 0;
+        padding: 16px 20px;
+        background: var(--bg);
       }
       #tick {
         display: grid;
+        flex: none;
         place-items: center;
-        width: 52px;
-        height: 52px;
-        margin: 6px auto 0;
+        width: 28px;
+        height: 28px;
         color: #fff;
         background: var(--good);
         border-radius: 50%;
         animation: pop 0.4s var(--spring) backwards;
       }
       #tick svg {
-        width: 26px;
-        height: 26px;
-        stroke-width: 2.6;
+        stroke-width: 2.8;
       }
       #tick path {
         stroke-dasharray: 24;
@@ -445,7 +467,8 @@
         background: var(--warn);
       }
       #result-title {
-        margin: 12px 0 0;
+        flex: 1;
+        margin: 0;
         font-size: 15px;
         font-weight: 650;
       }
@@ -467,31 +490,63 @@
         background: var(--panel);
         border-radius: 10px;
       }
-      #draft-line,
-      #notes-line {
-        margin: 4px 0 0;
-        font-size: 12px;
-        color: var(--muted);
-      }
-      #result-links {
-        margin-top: 14px;
-      }
       #result-links a {
         display: block;
-        padding: 9px 14px;
+        padding: 9px 12px;
         font-weight: 600;
-        color: var(--fg);
+        color: var(--muted);
         text-decoration: none;
-        background: var(--panel);
         border-radius: 10px;
         transition: background-color 0.15s ease;
       }
       #result-links a:hover {
+        color: var(--fg);
         background: var(--hover);
       }
-      #result-actions {
+      #result-body {
+        display: grid;
+        grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+        gap: 24px;
+        align-items: start;
+      }
+      #result-body:not(:has(#notes > *)) {
+        grid-template-columns: minmax(0, 700px);
         justify-content: center;
-        margin-top: 8px;
+      }
+      #resume {
+        display: block;
+        overflow: hidden;
+        border-radius: 8px;
+        cursor: zoom-in;
+      }
+      #resume img {
+        display: block;
+        width: 100%;
+      }
+      #notes h2 {
+        margin: 0 0 6px;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      #notes ul,
+      #notes p {
+        margin: 0 0 18px;
+        padding: 0;
+        color: var(--muted);
+      }
+      #notes ul {
+        padding-left: 16px;
+      }
+      #notes li {
+        margin-bottom: 7px;
+      }
+      #notes strong {
+        font-weight: 600;
+        color: var(--fg);
+      }
+      #result-actions {
+        display: flex;
+        gap: 8px;
       }
 
       /* LinkedIn only: what the declutter hides. */
@@ -716,17 +771,21 @@
         </div>
       </div>
       <div id="result" hidden>
-        <div id="tick" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        <div id="result-head">
+          <div id="tick" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+          </div>
+          <p id="result-title"></p>
+          <div id="result-links"></div>
+          <div id="result-actions">
+            <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
+          </div>
         </div>
-        <p id="result-title"></p>
         <p id="build-line"></p>
         <pre id="build-output" hidden></pre>
-        <p id="draft-line" hidden></p>
-        <p id="notes-line" hidden></p>
-        <div id="result-links"></div>
-        <div class="btn-row" id="result-actions">
-          <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
+        <div id="result-body" hidden>
+          <a id="resume" target="_blank" title="Open the PDF"></a>
+          <div id="notes"></div>
         </div>
       </div>
       <div id="progress" hidden><i></i></div>

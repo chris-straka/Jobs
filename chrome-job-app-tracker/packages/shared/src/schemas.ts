@@ -117,6 +117,18 @@ export const StatusRequest = z.object({
 });
 export type StatusRequest = z.infer<typeof StatusRequest>;
 
+/** One heading of notes.md and the markdown under it. */
+export const NoteSection = z.object({ title: z.string(), text: z.string() });
+export type NoteSection = z.infer<typeof NoteSection>;
+
+/** What a saved application has to show. */
+export const SavedResponse = z.object({
+  /** Whether there is a finished PDF. */
+  resume: z.boolean(),
+  notes: z.array(NoteSection),
+});
+export type SavedResponse = z.infer<typeof SavedResponse>;
+
 export const StatusResponse = z.object({
   folder: z.string(),
   status: AppStatus,
@@ -131,16 +143,6 @@ export const ResolveResponse = z.object({
   status: AppStatus.nullable().optional(),
 });
 export type ResolveResponse = z.infer<typeof ResolveResponse>;
-
-export const OpenRequest = z.object({
-  folder: z.string().min(1),
-});
-export type OpenRequest = z.infer<typeof OpenRequest>;
-
-export const OpenResponse = z.object({
-  via: z.enum(["code", "finder"]),
-});
-export type OpenResponse = z.infer<typeof OpenResponse>;
 
 /** The single false-positives list: every host the pill skips. */
 export const FalsePositives = z.object({

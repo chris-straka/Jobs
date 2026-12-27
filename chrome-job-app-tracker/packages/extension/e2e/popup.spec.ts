@@ -58,6 +58,12 @@ test("popup save creates an application through the real server", async ({ page,
       },
     );
 
+    // The extension may read the resume; the plain site standing in for it may not.
+    await page.route(`${capture.url}/api/saved**`, async (route) => {
+      const response = await route.fetch();
+      const headers = { ...response.headers(), "access-control-allow-origin": "*" };
+      await route.fulfill({ response, headers });
+    });
     await page.goto(`${site.url}/popup.html`);
     await page.locator("#manual-entry").click();
     await page.locator("#company").fill("Acme");
@@ -85,30 +91,17 @@ test("popup save creates an application through the real server", async ({ page,
     await expect(page.locator("#copy-row")).toBeVisible();
     await page.locator("#save").click();
 
-    // The form gives way to the result: merged title, one opener link at the
-    // bottom, and a centered mark-applied.
+    // The form gives way to the finished resume.
     await expect(page.locator("#result")).toBeVisible({ timeout: 30000 });
-    await expect(page.locator("#result-title")).toContainText("Saved · one-page resume built");
-    await expect(page.locator("#build-line")).toBeHidden();
-    await expect(page.locator("#draft-line")).toBeHidden();
-    await expect(page.locator("#notes-line")).toBeHidden();
+    await expect(page.locator("#result-title")).toHaveText("Resume ready");
     await expect(page.locator("#capture-form")).toBeHidden();
-    await expect(page.locator("#result-links a")).toHaveCount(1);
+    const picture = page.locator("#resume img");
+    await expect(picture).toBeVisible();
+    expect(await picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(1000);
     await expect(page.locator("#open-saved")).toHaveAttribute(
       "href",
       /vscode:\/\/file.*applications\//,
     );
-    await expect(page.locator("#result")).not.toContainText("Finder");
-    // The VS Code link renders after the tailored/notes lines.
-    const linkAfterNotes = await page.evaluate(() => {
-      const link = document.getElementById("open-saved");
-      const notes = document.getElementById("notes-line");
-      if (!link || !notes) return false;
-      return Boolean(link.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_PRECEDING);
-    });
-    expect(linkAfterNotes).toBe(true);
-    // Mark applied is the only action: it sits centered, not grid-stretched.
-    await expect(page.locator("#result-actions")).toHaveCSS("justify-content", "center");
 
     const apps = await readdir(path.join(dir, "applications"));
     expect(apps).toHaveLength(1);

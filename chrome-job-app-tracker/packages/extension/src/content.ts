@@ -398,6 +398,7 @@ const FORM_CSS = `
     box-shadow: 0 0 0 1px rgb(127 127 127 / .22), 0 18px 60px rgb(0 0 0 / .38);
     transition: height .22s cubic-bezier(.2, .8, .2, 1), opacity .18s, transform .3s cubic-bezier(.3, 1.3, .5, 1);
   }
+  iframe.wide { width: min(1080px, calc(100vw - 32px)); }
   iframe.ready { opacity: 1; transform: none; }
   @media (prefers-reduced-motion: reduce) { iframe { transition: none; } }
 `;
@@ -434,6 +435,7 @@ function openForm(key: string): void {
         frame.focus();
         removePill();
       }
+      frame.classList.toggle("wide", msg.wide);
       frame.style.height = `${msg.height}px`;
     } else if (msg?.jat === "close") {
       close();
@@ -532,9 +534,8 @@ function reminderPill(mode: PillMode): void {
     applied: `<span>Applied ✓</span><button class="pick" data-act="open">Open</button>`,
   };
   showPill(buttons[mode], {
-    // The background decides what Open does (saved folder or form). The
-    // posting rides along: the form cannot read the page itself, so the bar
-    // hands over the exact text its verdict used.
+    // The posting rides along: the form cannot read the page itself, so the
+    // bar hands over the exact text its verdict used.
     open: () => {
       const posting = currentPosting();
       void chrome.runtime

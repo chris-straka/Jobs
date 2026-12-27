@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
@@ -8,9 +9,8 @@ import {
   CaptureResponse,
   HealthResponse,
   JobReadRequest,
-  OpenRequest,
-  OpenResponse,
   ResolveResponse,
+  SavedResponse,
   StatusRequest,
   StatusResponse,
   analyzeFit,
@@ -27,13 +27,15 @@ import {
   loadApplicantFacts,
   loadLibrary,
   loadSkills,
-  openApplicationFolder,
   readApplicationStatus,
   parseFalsePositives,
   pushShare,
   readFalsePositives,
+  readNotes,
   readSavedDescription,
   removeApplication,
+  resumePdfPath,
+  resumePicture,
   setApplicationStatus,
   writeFalsePositives,
 } from "@jat/core";
@@ -131,6 +133,46 @@ function json(res: http.ServerResponse, status: number, value: unknown): void {
 }
 
 /**
+ * The resume and notes carry private details, so unlike {@link json} no web
+ * page may read them: no CORS header (the extension's host permission needs
+ * none), and nothing for a name that merely points at this machine.
+ */
+function sendPrivate(res: http.ServerResponse, type: string, body: string | Buffer): void {
+  res.writeHead(200, {
+    "content-type": type,
+    "cache-control": "no-store",
+    "cross-origin-resource-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(body);
+}
+
+function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerResponse): void {
+  const url = new URL(req.url ?? "", "http://127.0.0.1");
+  const folder = StatusRequest.shape.folder.safeParse(url.searchParams.get("folder"));
+  const local = /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? "");
+  if (!local || !folder.success || folder.data.endsWith("/..")) {
+    json(res, 400, { error: "invalid folder" });
+    return;
+  }
+  const pdf = resumePdfPath(root, folder.data);
+  if (url.pathname === "/api/saved") {
+    const saved: SavedResponse = { resume: pdf !== null, notes: readNotes(root, folder.data) };
+    sendPrivate(res, "application/json", JSON.stringify(saved));
+  } else if (pdf && url.pathname === "/api/saved/resume.pdf") {
+    sendPrivate(res, "application/pdf", readFileSync(pdf));
+  } else if (pdf && url.pathname === "/api/saved/resume.png") {
+    try {
+      sendPrivate(res, "image/png", resumePicture(pdf));
+    } catch (err) {
+      json(res, 500, { error: err instanceof Error ? err.message : String(err) });
+    }
+  } else {
+    json(res, 404, { error: "not found" });
+  }
+}
+
+/**
  * Starts the capture service on loopback only (never exposed to the LAN).
  *
  * Routes: `GET /health`, `POST /api/capture` (Zod-validated),
@@ -216,6 +258,10 @@ export function startServer(
         );
         return;
       }
+      if (req.method === "GET" && req.url?.startsWith("/api/saved")) {
+        serveSaved(root, req, res);
+        return;
+      }
       if (req.method === "POST" && req.url === "/api/status") {
         let body: unknown;
         try {
@@ -253,27 +299,6 @@ export function startServer(
           return;
         }
         json(res, 200, await readJob(parsed.data));
-        return;
-      }
-      if (req.method === "POST" && req.url === "/api/open") {
-        let body: unknown;
-        try {
-          body = JSON.parse(await readBody(req));
-        } catch {
-          json(res, 400, { error: "invalid JSON body" });
-          return;
-        }
-        const parsed = OpenRequest.safeParse(body);
-        if (!parsed.success) {
-          json(res, 400, { error: "invalid open request", issues: parsed.error.issues });
-          return;
-        }
-        try {
-          const { via } = openApplicationFolder(root, parsed.data.folder);
-          json(res, 200, OpenResponse.parse({ via }));
-        } catch (err) {
-          json(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
         return;
       }
       if (req.method === "GET" && req.url === "/api/ignore") {

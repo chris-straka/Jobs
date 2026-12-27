@@ -22,7 +22,10 @@ Two parts, one thin and one doing the work:
   that refuse to show it. The form (role, company, country) fills itself
   in: simple rules at once, then the model corrects them a second or two later
   (`POST /api/read`). It shows a box for the posting text only when the page had
-  none to read. It validates with Zod and POSTs to the local server. Any site could
+  none to read. It validates with Zod and POSTs to the local server. When the
+  save is done it widens to show the finished resume beside its notes: what to
+  check before applying, interview prep, and what would make the next resume
+  stronger. Opening a saved posting shows the same. Any site could
   try to frame the form, so it stays blank without a one-time key that only the
   content script gets. Nothing in the browser writes files: browsers don't allow
   that.
@@ -200,7 +203,7 @@ buttons and hides them again if the host is missing — copy buttons are always
 the fallback. `install.sh uninstall` removes it.
 
 Endpoints: `GET /health`, `POST /api/capture`, `GET /api/resolve?url=…`,
-`POST /api/status`, `POST /api/read` (see `CaptureRequest`/`StatusRequest` in
+`POST /api/status`, `GET /api/saved` (the resume and notes, which no web page may read), `POST /api/read` (see `CaptureRequest`/`StatusRequest` in
 `packages/shared/src/schemas.ts`).
 
 ## Fair-use note

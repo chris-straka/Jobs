@@ -101,11 +101,7 @@ const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch;
     }
     return { ok: true, json: async () => files[list] };
   }
-  const key = url.includes("/api/open")
-    ? "open"
-    : url.includes("/api/status")
-      ? "status"
-      : "resolve";
+  const key = url.includes("/api/status") ? "status" : "resolve";
   const r = routes[key];
   if (r instanceof Error) throw r;
   return { ok: r?.ok ?? true, json: async () => r?.body };
@@ -146,13 +142,6 @@ function resolveBody(folder: string | null, status: string | null = null): Recor
   return { folder, description: folder ? "posting text" : null, status };
 }
 
-function openCallBody(): Record<string, unknown> {
-  const call = fetchCalls.find((c) => c.url.includes("/api/open"));
-  expect(call).toBeDefined();
-  const body = (call?.init as { body?: string } | undefined)?.body ?? "{}";
-  return JSON.parse(body) as Record<string, unknown>;
-}
-
 describe("JAT_OPEN", () => {
   it("hands untracked URLs the on-page form and its one-time key", async () => {
     routes.resolve = { ok: true, body: resolveBody(null) };
@@ -160,19 +149,6 @@ describe("JAT_OPEN", () => {
     const key = sessionStore["formKey"];
     expect(key).toBeTruthy();
     expect(answer).toEqual({ ok: true, via: "form", key });
-    expect(popupOpens).toBe(0);
-    expect(fetchCalls.some((c) => c.url.includes("/api/open"))).toBe(false);
-  });
-
-  it("opens tracked folders through the server without the popup", async () => {
-    const folder = "applications/2026-09-09_acme_x";
-    routes.resolve = { ok: true, body: resolveBody(folder, "draft") };
-    routes.open = { ok: true, body: { via: "code" } };
-    expect(await send("JAT_OPEN", { url: "https://example.com/jobs/1" })).toEqual({
-      ok: true,
-      via: "code",
-    });
-    expect(openCallBody().folder).toBe(folder);
     expect(popupOpens).toBe(0);
   });
 

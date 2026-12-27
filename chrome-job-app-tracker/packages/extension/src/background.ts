@@ -2,7 +2,6 @@ import {
   PENDING_POSTING_KEY,
   PendingPosting,
   normalizeFalsePositiveEntry,
-  OpenResponse,
   ResolveResponse,
   StatusResponse,
 } from "@jat/shared";
@@ -280,31 +279,10 @@ async function issueFormKey(): Promise<string> {
   return key;
 }
 
-/**
- * Pill Save/Open: tracked URLs open in VS Code (or Finder without the `code`
- * CLI) via the server; everything else gets the form, on the page. A failed
- * folder-open falls through to the form, whose saved state carries the
- * opener links.
- */
+/** The form opens on the page; for a saved posting it shows the resume and notes. */
 async function openPosting(url: string, posting: unknown): Promise<OpenResult> {
   await stashPendingPosting(url, posting);
   await ensureServer();
-  const base = await serverBase();
-  try {
-    const resolveRes = await fetch(`${base}/api/resolve?url=${encodeURIComponent(url)}`);
-    const resolved = ResolveResponse.safeParse(await resolveRes.json());
-    if (resolved.success && resolved.data.folder) {
-      const openRes = await fetch(`${base}/api/open`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ folder: resolved.data.folder }),
-      });
-      const opened = OpenResponse.safeParse(await openRes.json());
-      if (openRes.ok && opened.success) return { ok: true, via: opened.data.via };
-    }
-  } catch {
-    // Server offline — the form is the only move.
-  }
   return { ok: true, via: "form", key: await issueFormKey() };
 }
 
