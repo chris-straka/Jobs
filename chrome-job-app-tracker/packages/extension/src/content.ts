@@ -310,6 +310,11 @@ const PILL_CSS = `
   button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   button.main { font-weight: 650; color: #17202c; background: var(--accent); margin-right: 4px; }
   button.main:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+  /* Save by itself is the whole bar: no box around it. */
+  .bar:has(> .main:only-child) { padding: 0; background: none; border-radius: 12px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / .16), 0 6px 18px rgb(0 0 0 / .2); }
+  .main:only-child { margin: 0; padding: 10px 24px; border-radius: 12px; font-size: 14px; }
+  .main:only-child:focus-visible { outline-offset: -4px; outline-color: #17202c; }
   button.pick { color: var(--fg); background: var(--hover); margin-right: 4px; }
   button.pick:hover { background: color-mix(in srgb, var(--accent) 24%, var(--hover)); }
   button[data-act=site] { display: block; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
