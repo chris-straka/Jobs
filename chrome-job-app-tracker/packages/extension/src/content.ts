@@ -1,4 +1,5 @@
 import { isDenied, siteEntry } from "@jat/shared/deny";
+import { boardJobUrl, isBoard } from "@jat/shared/urls";
 import type { FormMessage } from "./form-frame.js";
 import {
   APPLY_TEXT,
@@ -7,9 +8,11 @@ import {
   countryFromPage,
   entryForFalsePositive,
   hasJobPosting,
+  isEasyApply,
   pickDescription,
   pickTitle,
   postingSignals,
+  withoutMoreJobs,
   type PageCandidate,
   type RegionCode,
 } from "./extract.js";
@@ -244,10 +247,11 @@ export function readPosting(): Posting {
       .filter(isRendered)
       .map((h) => cleanText(h.textContent ?? ""))
       .find((t) => t.length >= 4) ?? "";
+  const text = pickDescription(document.title, candidates);
   return {
     title: pickTitle(h1, og, document.title),
     url: location.href,
-    description: pickDescription(document.title, candidates),
+    description: location.hostname.endsWith("linkedin.com") ? withoutMoreJobs(text) : text,
     company: companyFromPage(jsonLd(), document.title, location.href),
     country: countryFromPage(jsonLd()),
     icon: siteIcon(),
@@ -522,41 +526,50 @@ function mute(entry: string | null): void {
   });
 }
 
+/** Opens the form here, or on the job's own page when this one is a list. */
+function openPosting(): void {
+  const job = boardJobUrl(location.href);
+  if (job && !/^\/(jobs\/view\/|viewjob$)/.test(location.pathname)) {
+    void chrome.runtime.sendMessage({ type: "JAT_OPEN_JOB", url: job }).catch(() => {});
+    return;
+  }
+  // The posting rides along: the form cannot read the page itself, so the
+  // bar hands over the exact text its verdict used.
+  const posting = currentPosting();
+  void chrome.runtime
+    .sendMessage({
+      type: "JAT_OPEN",
+      url: location.href,
+      posting: {
+        title: posting.title,
+        description: posting.description,
+        company: posting.company,
+        names: posting.names,
+        country: posting.country,
+        icon: posting.icon,
+      },
+    })
+    .then((r: unknown) => {
+      const { via, key } = (r ?? {}) as { via?: string; key?: string };
+      if (via === "form" && key) openForm(key);
+    })
+    .catch(() => {});
+}
+
 /** New: Save, or say it's not a job. Saved: open it, and mark it applied. */
 function reminderPill(mode: PillMode): void {
   const buttons = {
     untracked:
       `<button class="main" data-act="open">Save</button>` +
-      `<button data-act="no">Not a job</button>`,
+      // Boards only get the bar for real jobs, and muting one would mute lists.
+      (isBoard(location.hostname) ? "" : `<button data-act="no">Not a job</button>`),
     draft:
       `<button class="main" data-act="open">Open</button>` +
       `<button data-act="mark">Mark applied</button>`,
     applied: `<span>Applied ✓</span><button class="pick" data-act="open">Open</button>`,
   };
   showPill(buttons[mode], {
-    // The posting rides along: the form cannot read the page itself, so the
-    // bar hands over the exact text its verdict used.
-    open: () => {
-      const posting = currentPosting();
-      void chrome.runtime
-        .sendMessage({
-          type: "JAT_OPEN",
-          url: location.href,
-          posting: {
-            title: posting.title,
-            description: posting.description,
-            company: posting.company,
-            names: posting.names,
-            country: posting.country,
-            icon: posting.icon,
-          },
-        })
-        .then((r: unknown) => {
-          const { via, key } = (r ?? {}) as { via?: string; key?: string };
-          if (via === "form" && key) openForm(key);
-        })
-        .catch(() => {});
-    },
+    open: openPosting,
     mark: markAppliedAction,
     no: muteChoice,
   });
@@ -614,7 +627,7 @@ function watchApplyClicks(): void {
   );
 }
 
-// Only `@jat/shared/deny` is shared: the full package brings Zod along.
+// Only the parts of `@jat/shared` without Zod are shared: the full package brings Zod along.
 let cachedPosting: Posting | null = null;
 
 /**
@@ -637,6 +650,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 /** Last rendered reminder variant, so Undo can put it back. */
 let pillMode: PillMode = "untracked";
+/** This tab was opened to save its job. */
+let openOnArrival = false;
 
 /** Long enough to read a receipt and hit its Undo. */
 const RECEIPT_MS = 5000;
@@ -670,13 +685,64 @@ async function refreshPillMode(arriving: boolean): Promise<boolean> {
       tracked?: boolean;
       applied?: boolean;
       reloading?: boolean;
+      open?: boolean;
     } | null;
     if (s?.reloading) return true;
+    if (s?.open) openOnArrival = true;
     pillMode = s?.tracked ? (s.applied ? "applied" : "draft") : "untracked";
   } catch {
     // background unreachable (tests, restricted pages) — keep what we know
   }
   return false;
+}
+
+/**
+ * LinkedIn and Indeed swap jobs in place, so look again every second. The bar
+ * shows for jobs you apply for on the board itself; the others are saved on
+ * the company's page, where applying happens. A saved job always shows.
+ */
+function watchBoard(): void {
+  let seen: string | undefined;
+  const look = async (): Promise<void> => {
+    // A newer build replaced this script; the page needs a refresh to use it.
+    if (!chrome.runtime?.id) window.clearInterval(timer);
+    if (!chrome.runtime?.id || document.hidden) return;
+    const job = boardJobUrl(location.href);
+    const easy =
+      job !== null &&
+      [...document.querySelectorAll("button, a, [role='button']")].some((el) =>
+        isEasyApply(el.textContent ?? "", el.getAttribute("aria-label") ?? ""),
+      );
+    const now = `${job} ${easy}`;
+    if (now === seen) return;
+    const arriving = seen === undefined;
+    seen = now;
+    if (job && (await refreshPillMode(arriving))) {
+      window.setTimeout(() => location.reload(), 1000);
+      return;
+    }
+    if (seen !== now) return;
+    if (!job || (!easy && pillMode === "untracked")) removePill();
+    else reminderPill(pillMode);
+    if (openOnArrival) {
+      openOnArrival = false;
+      await textSettled();
+      openPosting();
+    }
+  };
+  const timer = window.setInterval(() => void look(), 1000);
+  void look();
+}
+
+/** Waits, up to six seconds, until the page has stopped adding text. */
+async function textSettled(): Promise<void> {
+  let before = -1;
+  for (let i = 0; i < 8; i++) {
+    const { length } = readPosting().description;
+    if (length === before && length > 400) return;
+    before = length;
+    await new Promise((r) => window.setTimeout(r, 750));
+  }
 }
 
 /** The bar again after the form, which may have saved the job. */
@@ -694,6 +760,11 @@ void (async () => {
   // modules hide on insert instead of flashing. This bundle only captures.)
   if (!chrome.runtime?.id) return;
   if (await denied()) return;
+  if (isBoard(location.hostname)) {
+    watchBoard();
+    watchApplyClicks();
+    return;
+  }
   const posting = readPosting();
   cachedPosting = posting;
   const verdict = postingSignals({

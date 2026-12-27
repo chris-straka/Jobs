@@ -57,6 +57,31 @@ const SUFFIX = new Set([
 
 export { slug };
 
+const BOARD = /(^|\.)(linkedin|indeed)\.com$/;
+
+/** LinkedIn or Indeed: boards that show jobs in a panel beside a list. */
+export function isBoard(host: string): boolean {
+  return BOARD.test(host.toLowerCase());
+}
+
+/**
+ * The own page of the job a LinkedIn or Indeed address points at, whether
+ * that is the page itself or a list with the job selected; null for neither.
+ */
+export function boardJobUrl(raw: string): string | null {
+  if (!URL.canParse(raw)) return null;
+  const { hostname, pathname, searchParams } = new URL(raw);
+  if (!isBoard(hostname)) return null;
+  if (hostname.endsWith("linkedin.com")) {
+    const id =
+      /^\/jobs\/view\/(?:[^/]*-)?(\d+)\/?$/.exec(pathname)?.[1] ??
+      (pathname.startsWith("/jobs") ? searchParams.get("currentJobId") : null);
+    return id && /^\d+$/.test(id) ? `https://www.linkedin.com/jobs/view/${id}` : null;
+  }
+  const id = searchParams.get(pathname === "/viewjob" ? "jk" : "vjk");
+  return id && /^[0-9a-f]+$/i.test(id) ? `https://${hostname}/viewjob?jk=${id}` : null;
+}
+
 /** Query params that identify the visit, never the posting. */
 const TRACKING_PARAM =
   /^(utm_.*|fbclid|gclid|gclsrc|msclkid|mc_.*|igshid|_ga|_gl|vero_.*|mkt_.*|trk|trkInfo|li_fat_id|yclid|wbraid|gbraid|srsltid)$/i;
@@ -65,13 +90,14 @@ const TRACKING_PARAM =
  * Posting identity: scheme/host case, `www.`, fragments, tracking params,
  * and trailing slashes all collapse, remaining params sort. Both sides of
  * a lookup canonicalize, so `?utm_source=x` and `#apply` never fork one
- * posting into two. Unparseable input passes through untouched.
+ * posting into two, and a job on a board is one job in a list or on its own
+ * page. Unparseable input passes through untouched.
  */
 export function canonicalPostingUrl(raw: string): string {
   const t = raw.trim();
   let url: URL;
   try {
-    url = new URL(t);
+    url = new URL(boardJobUrl(t) ?? t);
   } catch {
     return t;
   }

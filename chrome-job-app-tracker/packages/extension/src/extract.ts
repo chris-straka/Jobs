@@ -96,6 +96,15 @@ export const APPLY_TEXT = /\bapply\b|submit.*application/i;
 const APPLY_LABEL =
   /^(easy |quick |1-click )?apply( (now|here|today|online|directly|externally|manually|(for|to) (this|the|our) .*|(with|on|via|at|through) .*))?\W*$|^(submit|start|begin|continue) (your |an |my |the )?(job )?application\W*$|^i'?m interested\W*$/i;
 
+/**
+ * The apply button of a job you apply for on LinkedIn or Indeed itself. The
+ * rest say "Apply" or "Apply on company site". LinkedIn's search filter has
+ * the same words, but calls itself a filter.
+ */
+export function isEasyApply(label: string, ariaLabel: string): boolean {
+  return /^(easy apply|apply with indeed)$/i.test(cleanText(label)) && !/filter/i.test(ariaLabel);
+}
+
 /** Hosts that carry nothing but job postings and their application forms. */
 const JOB_HOST =
   /^(jobs?|careers?|apply|recruiting|boards|job-boards)\.|\.?(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|jobvite\.com|pinpointhq\.com|myworkdayjobs\.com|breezy\.hr|recruitee\.com|teamtailor\.com|applytojob\.com|bamboohr\.com|icims\.com|paylocity\.com|taleo\.net)$/;
@@ -181,6 +190,11 @@ export function pickDescription(title: string, candidates: PageCandidate[]): str
     .map((c) => dropJunkLines(c.text))
     .sort((a, b) => b.length - a.length)[0];
   return longest !== undefined && longest.length > fallback.length + 40 ? longest : fallback;
+}
+
+/** LinkedIn ends a job's page with other jobs and its footer. */
+export function withoutMoreJobs(text: string): string {
+  return text.split(/^More jobs$/m)[0].trimEnd();
 }
 
 const ROLE_WORDS =

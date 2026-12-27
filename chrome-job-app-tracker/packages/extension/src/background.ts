@@ -6,6 +6,7 @@ import {
   StatusResponse,
 } from "@jat/shared";
 import { DEFAULT_SERVER, addToList, removeFromList, serverBase, syncList } from "./lists.js";
+import { boardJobUrl } from "@jat/shared/urls";
 import { FORM_KEY } from "./form-frame.js";
 
 const NATIVE_HOST = "com.jobs.jat";
@@ -286,6 +287,28 @@ async function openPosting(url: string, posting: unknown): Promise<OpenResult> {
   return { ok: true, via: "form", key: await issueFormKey() };
 }
 
+/** The tab opened to save a job picked from a list; its form opens by itself. */
+const SAVE_TAB = "saveTab";
+
+/** Lists mix many jobs, so a save from one happens on the job's own page. */
+async function openJob(url: string, from: chrome.tabs.Tab | undefined): Promise<void> {
+  const job = boardJobUrl(url);
+  if (!job) return;
+  const tab = await chrome.tabs.create({
+    url: job,
+    ...(from && { index: from.index + 1, openerTabId: from.id }),
+  });
+  await chrome.storage.session.set({ [SAVE_TAB]: tab.id });
+}
+
+/** Whether this is that tab, once. */
+async function takeSaveTab(id: number | undefined): Promise<boolean> {
+  const stored = await chrome.storage.session.get([SAVE_TAB]);
+  if (id === undefined || stored[SAVE_TAB] !== id) return false;
+  await chrome.storage.session.remove(SAVE_TAB);
+  return true;
+}
+
 chrome.runtime.onInstalled.addListener(() => void startAndSync());
 chrome.runtime.onStartup.addListener(() => void startAndSync());
 
@@ -307,13 +330,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       await ensureServer();
       // Unawaited: the next page's check then sees the file's entries too.
       void startAndSync();
-      sendResponse(await pillState(String(msg.url ?? "")));
+      const open = msg.arriving === true && (await takeSaveTab(sender.tab?.id));
+      sendResponse({ ...(await pillState(String(msg.url ?? ""))), open });
     })();
     return true;
   }
   if (msg?.type === "JAT_ENSURE_SERVER") {
     void ensureServer().then((ok) => sendResponse({ ok }));
     return true;
+  }
+  if (msg?.type === "JAT_OPEN_JOB") {
+    void openJob(String(msg.url ?? ""), sender.tab);
+    return false;
   }
   if (msg?.type === "JAT_OPEN") {
     void openPosting(String(msg.url ?? ""), msg.posting).then(sendResponse);

@@ -47,6 +47,14 @@ enforces one page and no TODO bullets, and suggested bullet ids are filtered
 against the library in code — unknown ids are dropped, so the model cannot
 invent experience into a factual document.
 
+### LinkedIn and Indeed
+
+On these two the bar shows only for jobs you apply for on the board itself
+("Easy Apply", "Apply with Indeed"). The rest are saved on the company's page,
+where applying happens. In a list, Save opens the job's own page in a new tab
+with the form ready, because a list mixes the text of many jobs. A job that is
+already saved shows its bar in lists too.
+
 ### Not job postings
 
 A page counts as a posting when it carries JobPosting data, or when two signs

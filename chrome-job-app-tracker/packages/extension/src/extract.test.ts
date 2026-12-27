@@ -7,10 +7,12 @@ import {
   dropJunkLines,
   guessRegion,
   isOwnSite,
+  isEasyApply,
   isJunkLine,
   pickDescription,
   pickTitle,
   postingSignals,
+  withoutMoreJobs,
   type PostingSignals,
 } from "./extract.js";
 
@@ -224,5 +226,23 @@ describe("isOwnSite", () => {
     expect(isOwnSite("https://brightnetwork.co.uk/graduate-jobs/prima/1", "Prima")).toBe(false);
     expect(isOwnSite("https://jobs.lever.co/acme/1", "Acme")).toBe(false);
     expect(isOwnSite("https://acme.wd3.myworkdayjobs.com/1", "Acme")).toBe(false);
+  });
+});
+
+describe("isEasyApply", () => {
+  it("takes only jobs applied for on the board itself", () => {
+    expect(isEasyApply("Easy Apply", "Easy Apply to this job")).toBe(true);
+    expect(isEasyApply("Apply with Indeed", "")).toBe(true);
+    expect(isEasyApply("Apply", "Apply on company website")).toBe(false);
+    expect(isEasyApply("Apply on company site", "")).toBe(false);
+    expect(isEasyApply("Easy Apply", "Easy Apply filter.")).toBe(false);
+  });
+});
+
+describe("withoutMoreJobs", () => {
+  it("cuts LinkedIn's list of other jobs, not a sentence that mentions them", () => {
+    expect(withoutMoreJobs("Build tools.\nMore jobs to come.\n\nMore jobs\nChef")).toBe(
+      "Build tools.\nMore jobs to come.",
+    );
   });
 });
