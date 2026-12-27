@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type ApprovedSummary,
   buildResumes,
   loadApplicantFacts,
   loadLibrary,
@@ -9,8 +10,9 @@ import {
   readSavedDescription,
   resumeSpots,
   rewordBullet,
+  summaryFor,
 } from "@jat/core";
-import type { ChangeRequest, EditResponse, LibraryProject } from "@jat/shared";
+import type { BulletRef, ChangeRequest, EditResponse, LibraryProject } from "@jat/shared";
 import { buildResumeTyp } from "./draft.js";
 import { askJson, modelConfigFromEnv, POSTING_LIMIT } from "./model.js";
 import {
@@ -18,6 +20,7 @@ import {
   knownBullets,
   libraryText,
   printChoice,
+  type Ranked,
   RANKED_FILE,
   SPACINGS,
   withFacts,
@@ -73,25 +76,34 @@ function open(root: string, folder: string): { typ: string; before: string; choi
   return { typ, before, choice };
 }
 
-/** Runners-up from tailoring; a resume from before those were kept has none. */
-function readRanked(root: string, folder: string, library: LibraryProject[]): string[] {
+/** What tailoring kept; a resume from before that has nothing. */
+function readRanked(root: string, folder: string, library: LibraryProject[]): Ranked {
   const file = path.join(root, folder, RANKED_FILE);
-  if (!existsSync(file)) return [];
-  return knownBullets(JSON.parse(readFileSync(file, "utf8")), library).map(keyOf);
+  if (!existsSync(file)) return { asked: [], bullets: [] };
+  const kept = JSON.parse(readFileSync(file, "utf8")) as Partial<Ranked>;
+  return { asked: kept.asked ?? [], bullets: knownBullets(kept.bullets, library) };
 }
+
+const refOf = (key: string): BulletRef => {
+  const [project, id] = key.split(":");
+  return { project, id };
+};
 
 export function editOptions(root: string, folder: string): EditResponse {
   const { typ, choice } = open(root, folder);
   const library = loadLibrary(root);
   const summaries = loadSummaries(root, choice.track);
-  const proof = summaries.find((s) => s.text === choice.summary)?.backedBy ?? [];
+  const ranked = readRanked(root, folder, library);
+  const wording = (s: ApprovedSummary): string =>
+    summaryFor(s, ranked.asked, [...choice.bullets, ...s.backedBy.map(refOf)], library);
+  const proof = summaries.find((s) => wording(s) === choice.summary)?.backedBy ?? [];
   const { side, spots } = resumeSpots(root, typ);
   const used = new Set(choice.bullets.map(keyOf));
   // The rest of the projects already on the page come after the runners-up.
   const siblings = library
     .filter((p) => choice.bullets.some((b) => b.project === p.id))
     .flatMap((p) => p.bullets.map((b) => keyOf({ project: p.id, id: b.id })));
-  const offered = [...new Set([...readRanked(root, folder, library), ...siblings])];
+  const offered = [...new Set([...ranked.bullets.map(keyOf), ...siblings])];
   return {
     side,
     spots: spots.flatMap((s) => {
@@ -99,8 +111,8 @@ export function editOptions(root: string, folder: string): EditResponse {
       return text ? [{ ...s, text, proof: proof.includes(s.part) }] : [];
     }),
     summaries: summaries
-      .filter((s) => s.text !== choice.summary)
-      .map((s) => ({ to: s.id, text: s.text })),
+      .map((s) => ({ to: s.id, text: wording(s) }))
+      .filter((s) => s.text !== choice.summary),
     bullets: offered.flatMap((to) => {
       const text = textOf(library, to);
       if (!text || text.includes("TODO") || used.has(to)) return [];
@@ -125,44 +137,48 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
   let undoLibrary: (() => void) | undefined;
   try {
     let pick: Choice = choice;
+    const summaries = loadSummaries(root, choice.track);
+    const ranked = readRanked(root, folder, loadLibrary(root));
+    const wording = (s: ApprovedSummary, on: BulletRef[]): string =>
+      summaryFor(s, ranked.asked, on, loadLibrary(root));
+    // Follows the bullets unless the applicant worded it.
+    let approved = summaries.find((s) => wording(s, choice.bullets) === choice.summary);
     let proof: string[] = [];
     if (part === "summary") {
-      const approved = loadSummaries(root, choice.track).find((s) => s.id === to);
+      approved = text ? undefined : summaries.find((s) => s.id === to);
       if (!text && !approved) throw new Error("That summary isn't one of yours.");
-      proof = text ? [] : (approved?.backedBy ?? []);
-      const added = knownBullets(
-        proof.map((k) => ({ project: k.split(":")[0], id: k.split(":")[1] })),
-        loadLibrary(root),
-      ).filter((b) => !choice.bullets.some((x) => keyOf(x) === keyOf(b)));
-      pick = { ...choice, summary: text ?? approved?.text, bullets: [...added, ...choice.bullets] };
+      proof = approved?.backedBy ?? [];
+      const added = knownBullets(proof.map(refOf), loadLibrary(root)).filter(
+        (b) => !choice.bullets.some((x) => keyOf(x) === keyOf(b)),
+      );
+      pick = { ...choice, summary: text ?? choice.summary, bullets: [...added, ...choice.bullets] };
     } else if (text) {
       undoLibrary = rewordBullet(root, project, id, text);
     } else {
-      const [bullet] = knownBullets(
-        [{ project: to?.split(":")[0], id: to?.split(":")[1] }],
-        loadLibrary(root),
-      );
+      const [bullet] = knownBullets([refOf(to ?? "")], loadLibrary(root));
       if (!bullet) throw new Error("That bullet isn't in your library.");
       pick = { ...choice, bullets: choice.bullets.with(at, bullet) };
     }
     const library = loadLibrary(root);
+    const follow = (next: Choice): Choice =>
+      approved ? { ...next, summary: wording(approved, next.bullets) } : next;
+    pick = follow(pick);
     let layout = await printChoice(root, typ, choice, library, pick);
     // A new summary brings its proof along, so the least important make room.
     while (layout.pages > 1 && proof.length > 0) {
       const last = pick.bullets.findLastIndex((b) => !proof.includes(keyOf(b)));
       if (last === -1) break;
-      pick = { ...pick, bullets: pick.bullets.toSpliced(last, 1) };
+      pick = follow({ ...pick, bullets: pick.bullets.toSpliced(last, 1) });
       layout = await printChoice(root, typ, choice, library, pick);
     }
     if (layout.pages > 1) throw new Error("That makes it longer than one page.");
     const build = buildResumes(root, [folder]);
     if (!build.ok) throw new Error(build.lines.join(" ").trim().slice(0, 200));
     // What was swapped out can always be swapped back in.
-    const ranked = readRanked(root, folder, library);
-    const kept = [...new Set([...ranked, ...choice.bullets.map(keyOf)])].map((k) => ({
-      project: k.split(":")[0],
-      id: k.split(":")[1],
-    }));
+    const kept: Ranked = {
+      asked: ranked.asked,
+      bullets: [...new Set([...ranked.bullets, ...choice.bullets].map(keyOf))].map(refOf),
+    };
     writeFileSync(path.join(root, folder, RANKED_FILE), JSON.stringify(kept));
   } catch (err) {
     undoLibrary?.();

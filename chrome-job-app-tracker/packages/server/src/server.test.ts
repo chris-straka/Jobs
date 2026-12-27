@@ -64,7 +64,7 @@ describe("capture end to end", () => {
       path.join(tmp, "content", "summaries.yml"),
       `summaries:
   - { id: other, track: swe, text: "Not this one." }
-  - { id: data, track: swe, text: "Engineer who proves it.", backed_by: ["dbmodel:sql"] }
+  - { id: data, track: swe, text: "Engineer who proves it in {skills}.", skills: [SQL], backed_by: ["dbmodel:sql"] }
 `,
     );
     const telemetry = ["arch", "api-relay", "ai-pipeline", "ci", "terraform", "observability"];
@@ -78,6 +78,8 @@ describe("capture end to end", () => {
         { project: "hci", id: "prototypes" },
       ],
       skills: ["Kafka", "Invented", "SQL"],
+      // No project on the page shows Rust.
+      asked: ["Rust", "Invented", "Kafka"],
       points: [
         { point: "Kafka it asks for", quote: JD.slice(0, 20) },
         { point: "Made up", quote: "five days in a castle" },
@@ -122,7 +124,7 @@ describe("capture end to end", () => {
       const body = (await res.json()) as { folder: string; buildOk: boolean };
       expect(body.buildOk).toBe(true);
       const typ = await readFile(path.join(tmp, body.folder, "resume.typ"), "utf8");
-      expect(typ).toContain('summary: "Engineer who proves it."');
+      expect(typ).toContain('summary: "Engineer who proves it in Kafka and SQL."');
       expect(typ).toContain('skills: ("Kafka, SQL, ');
       expect(typ).not.toContain("nope");
       expect(typ).not.toContain("Invented");

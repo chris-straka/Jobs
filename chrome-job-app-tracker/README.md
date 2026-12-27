@@ -47,6 +47,13 @@ enforces one page and no TODO bullets, and suggested bullet ids are filtered
 against the library in code — unknown ids are dropped, so the model cannot
 invent experience into a factual document.
 
+### Skills in the summary
+
+`{skills}` in `content/summaries.yml` becomes up to four skills the posting
+asks for that a project on that resume uses, going by the project's `stack`.
+With fewer than two, the summary's own `skills` fill it. It follows the bullets
+when one is swapped, unless you worded the summary yourself.
+
 ### Changing a resume
 
 Clicking a part of the resume opens an editor in place of the notes

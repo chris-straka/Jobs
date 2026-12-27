@@ -3,7 +3,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { z } from "zod";
 import { canonicalPostingUrl } from "@jat/shared";
-import type { LibraryProject } from "@jat/shared";
+import type { BulletRef, LibraryProject } from "@jat/shared";
 
 const ProjectsFile = z.object({
   projects: z.array(
@@ -23,6 +23,8 @@ const SummariesFile = z.object({
       id: z.string(),
       track: z.string(),
       text: z.string(),
+      /** Named in place of "{skills}" when the posting asks for too few. */
+      skills: z.array(z.string()).default([]),
       backed_by: z.array(z.string()).default([]),
     }),
   ),
@@ -33,6 +35,8 @@ export interface ApprovedSummary {
   id: string;
   text: string;
   backedBy: string[];
+  /** Named when the posting asks for too few that the page can show. */
+  skills: string[];
 }
 
 const InvariantsFile = z.object({ invariants: z.array(z.string()).default([]) });
@@ -113,7 +117,41 @@ export function loadSummaries(root: string, track: string): ApprovedSummary[] {
   if (!existsSync(file)) return [];
   return SummariesFile.parse(yaml.load(readFileSync(file, "utf8")))
     .summaries.filter((s) => s.track === track)
-    .map((s) => ({ id: s.id, text: s.text, backedBy: s.backed_by }));
+    .map((s) => ({ id: s.id, text: s.text, skills: s.skills, backedBy: s.backed_by }));
+}
+
+/** What a stack calls a skill when it doesn't use the skill's own name. */
+const ALSO_SHOWN_BY: Record<string, string[]> = {
+  "C/C++": ["C", "C++"],
+  "C#": [".NET"],
+  NodeJS: ["Node", "Express"],
+  SQL: ["Postgres", "SQLite", "DuckDB"],
+};
+
+/**
+ * An approved summary with "{skills}" filled in: what the posting asks for,
+ * as long as a project on the page shows it.
+ */
+export function summaryFor(
+  summary: ApprovedSummary,
+  asked: string[],
+  bullets: BulletRef[],
+  library: LibraryProject[],
+): string {
+  // "Next.js 16" and "C++23" are versions of the same skill.
+  const stacks = library
+    .filter((p) => bullets.some((b) => b.project === p.id))
+    .flatMap((p) => (p.stack ?? "").split(/,\s*/).map((s) => s.replace(/\s*\d+$/, "")));
+  const shown = (skill: string): boolean =>
+    [skill, ...(ALSO_SHOWN_BY[skill] ?? [])].some((name) => stacks.includes(name));
+  const named = [...new Set(asked)].filter(shown).slice(0, 4);
+  for (const skill of [...summary.skills.filter(shown), ...summary.skills]) {
+    if (named.length < 2 && !named.includes(skill)) named.push(skill);
+  }
+  const last = named.pop() ?? "";
+  const list =
+    named.length > 1 ? `${named.join(", ")}, and ${last}` : [...named, last].join(" and ");
+  return summary.text.replace("{skills}", list);
 }
 
 /**
