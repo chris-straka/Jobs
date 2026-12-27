@@ -10,10 +10,11 @@ import {
   StatusResponse,
 } from "@jat/shared";
 import { guessCompany } from "@jat/shared";
-import { detectTrack, guessRegion, samePostingText } from "./extract.js";
+import { detectTrack, guessRegion, respellCompany, samePostingText } from "./extract.js";
 import {
   LINKEDIN_CLEAN_GROUPS,
   LINKEDIN_CLEAN_KEY,
+  isLinkedInHost,
   parseLinkedInCleanSettings,
   type LinkedInCleanSettings,
 } from "./linkedin-clean.js";
@@ -28,6 +29,28 @@ function el<T extends HTMLElement>(id: string): T {
 
 function show(text: string): void {
   el("status").textContent = text;
+}
+
+/** The picked value of a segmented control. */
+function choice(id: "region" | "track"): string {
+  return document.querySelector<HTMLInputElement>(`#${id} :checked`)?.value ?? "";
+}
+
+function choose(id: "region" | "track", value: string): void {
+  const input = document.querySelector<HTMLInputElement>(`#${id} [value="${value}"]`);
+  if (input) input.checked = true;
+}
+
+/** The company's initial, on a colour of its own. */
+function updateTile(): void {
+  const name = (el("company") as HTMLInputElement).value.trim();
+  // Teal to violet: every one of them sits well beside the amber.
+  let hash = 0;
+  for (const c of name.toLowerCase()) hash = (hash * 31 + (c.codePointAt(0) ?? 0)) % 997;
+  const hue = 175 + (hash % 90);
+  const tile = el("tile");
+  tile.textContent = [...name][0]?.toUpperCase() ?? "?";
+  tile.style.setProperty("--hue", String(hue));
 }
 
 let serverBaseUrl = DEFAULT_SERVER;
@@ -62,8 +85,8 @@ async function ensureServer(): Promise<void> {
 /** The single copy button follows the server: stop cmd when up, start cmd when down. */
 function refreshCopyButton(): void {
   (el("copy-srv") as HTMLButtonElement).textContent = serverOnline
-    ? "⧉ Copy stop cmd"
-    : "⧉ Copy start cmd";
+    ? "Copy stop cmd"
+    : "Copy start cmd";
 }
 
 function setHealth(state: "online" | "offline" | "pending", text: string): void {
@@ -259,10 +282,6 @@ async function currentTab(): Promise<chrome.tabs.Tab> {
   return tab;
 }
 
-function capitalize(s: string): string {
-  return s ? s[0].toUpperCase() + s.slice(1) : s;
-}
-
 /**
  * Resolve this tab's URL: the tracked folder plus the saved posting text,
  * so the popup can tell a repost (same text) from a recycled URL.
@@ -325,10 +344,14 @@ async function prefill(): Promise<void> {
 
   let title = "";
   let description = "";
+  let company = "";
+  let names: string[] = [];
   if (stash && (!tabUrl || tabUrl === stash.url)) {
     tabUrl = stash.url;
     title = stash.title;
     description = stash.description;
+    company = stash.company ?? "";
+    names = stash.names ?? [];
     try {
       await chrome.storage.session.remove([PENDING_POSTING_KEY]);
     } catch {
@@ -338,24 +361,28 @@ async function prefill(): Promise<void> {
     try {
       const res = (await chrome.tabs.sendMessage(tabId, { type: "JAT_GET_POSTING" })) as {
         ok?: boolean;
-        posting?: { title?: string; description?: string };
+        posting?: { title?: string; description?: string; company?: string; names?: string[] };
       };
       if (res?.ok && res.posting) {
         title = res.posting.title ?? "";
         description = res.posting.description ?? "";
+        company = res.posting.company ?? "";
+        names = res.posting.names ?? [];
       }
     } catch {
       // content script not on this page — user pastes manually
     }
   }
   prefilledTabUrl = tabUrl;
-  (el("company") as HTMLInputElement).value = capitalize(guessCompany(tabUrl));
+  (el("company") as HTMLInputElement).value =
+    company || respellCompany(guessCompany(tabUrl), names);
+  updateTile();
+  el("li-clean").hidden = !URL.canParse(tabUrl) || !isLinkedInHost(new URL(tabUrl).hostname);
   (el("role") as HTMLInputElement).value = title;
   (el("description") as HTMLTextAreaElement).value = description;
   updateCount();
-  (el("track") as HTMLSelectElement).value = detectTrack(title, description);
-  (el("region") as HTMLSelectElement).value =
-    guessRegion(tabUrl, `${title} ${description}`) || storedRegion;
+  choose("track", detectTrack(title, description));
+  choose("region", guessRegion(tabUrl, `${title} ${description}`) || storedRegion);
   const detected = title.trim() !== "" || description.trim() !== "";
   el("capture-form").hidden = !detected;
   el("empty-state").hidden = detected;
@@ -387,8 +414,8 @@ async function prefill(): Promise<void> {
 }
 
 function updateCount(): void {
-  const n = (el("description") as HTMLTextAreaElement).value.length;
-  el("count").textContent = `(${n} chars)`;
+  const n = (el("description") as HTMLTextAreaElement).value.match(/\S+/g)?.length ?? 0;
+  el("count").textContent = n > 0 ? `${n} words` : "";
 }
 
 /** Absolute checkout path of a saved folder, for the result links. */
@@ -432,7 +459,8 @@ function renderLinks(folder: string): void {
 function showSavedState(folder: string, markEnabled = true): void {
   el("capture-form").hidden = true;
   el("empty-state").hidden = true;
-  el("result-title").textContent = "Already saved ✓";
+  el("result-title").textContent = "Already saved";
+  el("result").classList.remove("fail");
   renderLinks(folder);
   el("build-line").hidden = true;
   el("build-output").hidden = true;
@@ -465,14 +493,14 @@ function showResult(
   renderLinks(folder);
   const buildLine = el("build-line");
   if (buildOk) {
-    el("result-title").textContent = "Saved ✓ Resume built · one page";
+    el("result-title").textContent = "Saved · one-page resume built";
     buildLine.hidden = true;
   } else {
-    el("result-title").textContent = "Saved ✓";
+    el("result-title").textContent = "Saved";
     buildLine.hidden = false;
     buildLine.textContent = "Build failed";
   }
-  buildLine.classList.toggle("fail", !buildOk);
+  el("result").classList.toggle("fail", !buildOk);
   const output = el("build-output");
   output.hidden = buildOk;
   if (!buildOk) output.textContent = buildOutput.split("\n").slice(0, 8).join("\n");
@@ -534,6 +562,19 @@ function formatElapsed(ms: number): string {
   return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
+/** The server's capture stages, in the order they run. */
+const STAGES = ["scaffold", "fit", "build", "model", "draft", "fit-page", "notes"];
+
+/** Fills the bar to this stage; it never empties again mid-save. */
+function setProgress(stage: string): void {
+  const i = STAGES.indexOf(stage);
+  if (i === -1) return;
+  el("progress").style.setProperty(
+    "--done",
+    `${Math.round(((i + 1) / (STAGES.length + 1)) * 100)}%`,
+  );
+}
+
 /** Human labels for the server's capture stages. Unknown stages keep quiet. */
 function stageLabel(stage: string): string | null {
   switch (stage) {
@@ -571,7 +612,10 @@ function pollProgress(server: string, clientId: string): () => void {
       if (res.ok) {
         const body = (await res.json()) as { stage?: unknown };
         const label = typeof body.stage === "string" ? stageLabel(body.stage) : null;
-        if (label && !stopped) show(label);
+        if (label && !stopped) {
+          show(label);
+          setProgress(String(body.stage));
+        }
       }
     } catch {
       // Server busy or gone — the capture POST is the source of truth.
@@ -587,12 +631,16 @@ function pollProgress(server: string, clientId: string): () => void {
 }
 
 /**
- * Save-row buttons while a capture is in flight: Save off, full-width
- * Cancel on. Every save() exit restores it — including the result states,
+ * The form while a capture is in flight: fields locked, the bar running,
+ * and Cancel in place of Save. Every save() exit restores it — including the result states,
  * which move mark-applied elsewhere but never touch Cancel.
  */
 function setSavingUI(savingNow: boolean): void {
   (el("save") as HTMLButtonElement).disabled = savingNow;
+  el("capture-form").classList.toggle("saving", savingNow);
+  el("fields").inert = savingNow;
+  el("progress").hidden = !savingNow;
+  if (savingNow) el("progress").style.setProperty("--done", "4%");
   const cancel = el("cancel-save") as HTMLButtonElement;
   cancel.hidden = !savingNow;
   if (!savingNow) cancel.disabled = false;
@@ -604,7 +652,7 @@ function setSavingUI(savingNow: boolean): void {
  */
 async function save(): Promise<void> {
   const server = serverBase();
-  const region = (el("region") as HTMLSelectElement).value;
+  const region = choice("region");
   await chrome.storage.local.set({ region });
 
   let tabUrl = prefilledTabUrl;
@@ -618,7 +666,7 @@ async function save(): Promise<void> {
   }
   const role = (el("role") as HTMLInputElement).value.trim();
   const description = (el("description") as HTMLTextAreaElement).value;
-  const track = (el("track") as HTMLSelectElement).value;
+  const track = choice("track");
   const parsed = CaptureRequest.safeParse({
     url: tabUrl,
     company: (el("company") as HTMLInputElement).value.trim(),
@@ -755,7 +803,7 @@ async function save(): Promise<void> {
 async function checkEligibility(): Promise<void> {
   const role = (el("role") as HTMLInputElement).value.trim();
   const description = (el("description") as HTMLTextAreaElement).value;
-  const region = (el("region") as HTMLSelectElement).value;
+  const region = choice("region");
   let tabUrl = prefilledTabUrl;
   if (!tabUrl) {
     try {
@@ -801,7 +849,7 @@ async function checkEligibility(): Promise<void> {
     renderEligibility(out.data);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Check eligibility";
+    btn.textContent = "Am I eligible?";
   }
 }
 
@@ -809,6 +857,7 @@ async function checkEligibility(): Promise<void> {
 function renderEligibility(out: EligibilityResponse): void {
   const box = el("elig-result");
   const mark = el("mark-ineligible") as HTMLButtonElement;
+  box.dataset.verdict = out.disabled ? "" : out.verdict;
   if (out.disabled) {
     box.textContent =
       "Eligibility check needs a model — set MODEL_API_URL and MODEL_API_KEY " +
@@ -819,17 +868,23 @@ function renderEligibility(out: EligibilityResponse): void {
   }
   const head =
     out.verdict === "eligible"
-      ? "Eligible ✓ — nothing in the posting rules you out."
+      ? "Eligible ✓"
       : out.verdict === "ineligible"
         ? "Ineligible"
-        : "Uncertain — the posting doesn't settle it";
-  const detail =
-    out.reasons.length > 0
-      ? `\n${out.reasons.map((r) => `- ${r}`).join("\n")}`
-      : out.raw
-        ? `\n${shortReason(out.raw)}`
-        : "";
-  box.textContent = head + detail;
+        : "Uncertain";
+  const title = document.createElement("b");
+  title.textContent = head;
+  box.replaceChildren(title);
+  const reasons = out.reasons.length > 0 ? out.reasons : out.raw ? [shortReason(out.raw)] : [];
+  if (reasons.length > 0) {
+    const list = document.createElement("ul");
+    for (const r of reasons) {
+      const item = document.createElement("li");
+      item.textContent = r;
+      list.append(item);
+    }
+    box.append(list);
+  }
   box.hidden = false;
   mark.hidden = out.verdict === "eligible";
 }
@@ -894,11 +949,14 @@ async function markApplied(): Promise<void> {
     body: JSON.stringify({ folder: resolved.data.folder, status: "applied" }),
   });
   const out = StatusResponse.safeParse(await changed.json());
-  show(
-    changed.ok && out.success
-      ? `Marked applied ✓ (${out.data.folder})`
-      : "Status update failed — see the server log.",
-  );
+  if (!changed.ok || !out.success) {
+    show("Status update failed — see the server log.");
+    return;
+  }
+  show("");
+  const mark = el("mark-applied") as HTMLButtonElement;
+  mark.textContent = "Marked applied ✓";
+  mark.disabled = true;
 }
 
 /**
@@ -927,7 +985,13 @@ async function initLinkedInClean(): Promise<void> {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  (el("description") as HTMLTextAreaElement).addEventListener("input", updateCount);
+  el("description").addEventListener("input", updateCount);
+  el("company").addEventListener("input", updateTile);
+  // A textarea only so long titles wrap: a role is one line.
+  el("role").addEventListener("input", () => {
+    const role = el("role") as HTMLTextAreaElement;
+    if (role.value.includes("\n")) role.value = role.value.replace(/\s*\n\s*/g, " ");
+  });
   el("manual-entry").addEventListener("click", () => {
     el("empty-state").hidden = true;
     el("capture-form").hidden = false;

@@ -133,7 +133,7 @@ test("popup save creates an application through the real server", async ({ page,
     // No server field; track is a dropdown defaulting to the detected track.
     await expect(page.locator("#server")).toHaveCount(0);
     await expect(page.locator("#track")).toBeVisible();
-    await expect(page.locator("#track")).toHaveValue("swe");
+    await expect(page.locator("#track :checked")).toHaveValue("swe");
     // Untracked URL: mark-applied waits for the save.
     await expect(page.locator("#mark-applied")).toBeDisabled();
     await expect(page.locator("#copy-row")).toBeVisible();
@@ -142,7 +142,7 @@ test("popup save creates an application through the real server", async ({ page,
     // The form gives way to the result: merged title, one opener link at the
     // bottom, and a centered mark-applied.
     await expect(page.locator("#result")).toBeVisible({ timeout: 30000 });
-    await expect(page.locator("#result-title")).toContainText("Saved ✓ Resume built · one page");
+    await expect(page.locator("#result-title")).toContainText("Saved · one-page resume built");
     await expect(page.locator("#build-line")).toBeHidden();
     await expect(page.locator("#draft-line")).toBeHidden();
     await expect(page.locator("#notes-line")).toBeHidden();
@@ -174,7 +174,7 @@ test("popup save creates an application through the real server", async ({ page,
     // Mark applied resolves this tab's URL and moves csv + job.md together.
     await expect(page.locator("#health")).toContainText("Server Online");
     await page.locator("#mark-applied").click();
-    await expect(page.locator("#status")).toContainText(/Marked applied/, { timeout: 15000 });
+    await expect(page.locator("#mark-applied")).toContainText(/Marked applied/, { timeout: 15000 });
     const csv2 = await readFile(path.join(dir, "applications.csv"), "utf8");
     expect(csv2).toContain('"applied"');
 
@@ -367,7 +367,7 @@ test("pill-open handoff prefills from stash when the tab URL is hidden", async (
     await page.locator("#company").fill("Acme");
     await page.locator("#save").click();
     await expect(page.locator("#result")).toBeVisible({ timeout: 30000 });
-    await expect(page.locator("#result-title")).toContainText("Saved ✓ Resume built · one page");
+    await expect(page.locator("#result-title")).toContainText("Saved · one-page resume built");
     const apps = await readdir(path.join(dir, "applications"));
     expect(apps).toHaveLength(1);
     const jobMd = await readFile(path.join(dir, "applications", apps[0], "job.md"), "utf8");
@@ -601,7 +601,7 @@ test("tracked posting reopens in saved state, not the form", async ({ page }) =>
     await page.locator("#company").fill("Acme");
     await page.locator("#save").click();
     await expect(page.locator("#result")).toBeVisible({ timeout: 30000 });
-    await expect(page.locator("#result-title")).toContainText("Saved ✓ Resume built · one page");
+    await expect(page.locator("#result-title")).toContainText("Saved · one-page resume built");
 
     // Same URL, same text: the form gives way to the saved state.
     await page.reload();
@@ -965,7 +965,7 @@ test("save shows live capture stages, then the draft and notes lines", async ({ 
     await expect(page.locator("#status")).toContainText("Writing interview notes");
 
     await expect(page.locator("#result")).toBeVisible({ timeout: 30000 });
-    await expect(page.locator("#result-title")).toContainText("Saved ✓ Resume built · one page");
+    await expect(page.locator("#result-title")).toContainText("Saved · one-page resume built");
     await expect(page.locator("#draft-line")).toContainText("Tailored with 5 bullets in 1m 23s");
     await expect(page.locator("#notes-line")).toContainText("Interview notes ready in notes.md");
     const calls = await page.evaluate(

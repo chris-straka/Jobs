@@ -89,6 +89,11 @@ test("content script extracts the posting from the real bundle", async ({ page }
     // Article-only word: proves it picked the posting, not nav/footer.
     expect(result.posting?.description).toContain("exactly-once");
     expect(result.posting?.description?.length).toBeGreaterThan(500);
+    // Paragraphs stay apart, and source line wraps inside one don't show.
+    expect(result.posting?.description).toContain(
+      "Senior Backend Engineer (Kafka)\n\nAcme Corp is hiring",
+    );
+    expect(result.posting?.description).toContain("and distributed systems backed by");
     // Nav, footer, button, and div-soup chrome are scrubbed from the description.
     expect(result.posting?.description).not.toContain("boilerplate");
     expect(result.posting?.description).not.toContain("Apply now");
@@ -105,7 +110,7 @@ test("content script extracts the posting from the real bundle", async ({ page }
     expect(result.posting?.description).toContain("ZERO-SIZE-WRAPPER-KEPT");
 
     // Pill is three buttons and nothing else.
-    await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Open");
+    await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Save");
     await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("False positive");
     await expect(page.locator("#jat-pill")).not.toContainText("Save this job?");
 
@@ -123,7 +128,7 @@ test("content script extracts the posting from the real bundle", async ({ page }
     await expect(page.locator("#jat-pill")).toContainText("Added to the");
     // Undo puts the pill back and un-records the host.
     await page.locator("#jat-pill button[data-act='undo']").click();
-    await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Open");
+    await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Save");
     await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("False positive");
     const afterUndo = await page.evaluate(
       () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},

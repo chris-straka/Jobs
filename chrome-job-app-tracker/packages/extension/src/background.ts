@@ -431,12 +431,24 @@ async function openDashboard(): Promise<{ ok: boolean }> {
  * openPopup grants no activeTab), so this handoff is what prefills it.
  */
 async function stashPendingPosting(url: string, posting: unknown): Promise<void> {
-  const p = (posting ?? {}) as { title?: unknown; description?: unknown };
+  const p = (posting ?? {}) as {
+    title?: unknown;
+    description?: unknown;
+    company?: unknown;
+    names?: unknown;
+  };
   const title = typeof p.title === "string" ? p.title : "";
   const description = typeof p.description === "string" ? p.description : "";
   // Nothing to hand over — leave any live tab read (or older stash) alone.
   if (!url || (title === "" && description === "")) return;
-  const parsed = PendingPosting.safeParse({ url, title, description, at: Date.now() });
+  const parsed = PendingPosting.safeParse({
+    url,
+    title,
+    description,
+    company: typeof p.company === "string" ? p.company : undefined,
+    names: Array.isArray(p.names) ? p.names.filter((n) => typeof n === "string") : undefined,
+    at: Date.now(),
+  });
   if (!parsed.success) return;
   try {
     await chrome.storage.session.set({ [PENDING_POSTING_KEY]: parsed.data });

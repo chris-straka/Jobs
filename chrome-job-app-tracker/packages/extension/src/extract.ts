@@ -55,15 +55,20 @@ export function isJunkLine(line: string): boolean {
 
 /**
  * Drop junk lines and collapse consecutive repeats ("Opens in a new
- * tab." × 4). Runs before whitespace collapsing so boilerplate can't
- * inflate a candidate past the substance threshold.
+ * tab." × 4), so boilerplate can't inflate a candidate past the substance
+ * threshold. Lines are kept, with one blank line between paragraphs.
  */
 export function dropJunkLines(text: string): string {
   const out: string[] = [];
+  let gap = false;
   for (const line of text.split("\n")) {
-    const t = line.trim();
-    if (isJunkLine(t)) continue;
+    const t = cleanText(line);
+    if (!t) gap = true;
+    // A bullet is judged by its words: "- Share" is a share button.
+    if (isJunkLine(t.replace(/^- /, ""))) continue;
     if (out.length > 0 && out[out.length - 1] === t) continue;
+    if (gap && out.length > 0) out.push("");
+    gap = false;
     out.push(t);
   }
   return out.join("\n");
@@ -192,11 +197,11 @@ export function entryForFalsePositive(rawUrl: string, fallbackHost: string): str
  *
  * @param title `document.title`, used when no candidate is substantial
  * @param candidates raw text grabs with their source selector
- * @returns whitespace-collapsed posting text (or title)
+ * @returns posting text, one line per paragraph or bullet (or the title)
  */
 export function pickDescription(title: string, candidates: PageCandidate[]): string {
   const texts = candidates
-    .map((c) => cleanText(dropJunkLines(c.text)))
+    .map((c) => dropJunkLines(c.text))
     .filter((t) => t.length >= 200)
     .sort((a, b) => b.length - a.length);
   return texts[0] ?? cleanText(title);
@@ -232,12 +237,14 @@ export function pickTitle(h1: string, og: string, docTitle: string): string {
  */
 /**
  * Same posting, or a recycled URL? Compares the live extraction against the
- * saved job.md body after whitespace normalization. Strict on purpose: a
+ * saved job.md body, ignoring whitespace and bullet marks: postings saved
+ * before line breaks were kept ran their paragraphs together. Strict on
+ * purpose: a
  * false "changed" just shows the form, while a false "same" would hide it.
  */
 export function samePostingText(live: string, saved: string | null): boolean {
   if (!saved) return false;
-  const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
+  const norm = (s: string): string => s.replace(/^\s*- /gm, "").replace(/\s+/g, "");
   const a = norm(live);
   return a !== "" && a === norm(saved);
 }
@@ -295,4 +302,67 @@ export function guessRegion(rawUrl: string, text: string): "us" | "ca" | "uk" | 
   );
   if (scores[ranked[0]] === 0 || scores[ranked[0]] === scores[ranked[1]]) return "";
   return ranked[0];
+}
+
+/** Names end up in job.md's quoted header, so no quotes, and never a novel. */
+function cleanName(raw: unknown): string {
+  return typeof raw === "string" ? cleanText(raw.replace(/["\\]/g, "")).slice(0, 80) : "";
+}
+
+/** The first JobPosting's employer anywhere in a parsed JSON-LD tree. */
+function hiringOrg(node: unknown): string {
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const name = hiringOrg(n);
+      if (name) return name;
+    }
+    return "";
+  }
+  if (typeof node !== "object" || node === null) return "";
+  const o = node as Record<string, unknown>;
+  if ([o["@type"]].flat().includes("JobPosting")) {
+    const org = o.hiringOrganization;
+    return cleanName(
+      typeof org === "object" && org !== null ? (org as Record<string, unknown>).name : org,
+    );
+  }
+  return hiringOrg(o["@graph"]);
+}
+
+/**
+ * The employer as the page itself names it: the JobPosting data job boards
+ * read, else LinkedIn's "Role | Company | LinkedIn" tab title. "" when the
+ * page doesn't say.
+ */
+export function companyFromPage(jsonLd: string[], docTitle: string, url: string): string {
+  for (const raw of jsonLd) {
+    try {
+      const name = hiringOrg(JSON.parse(raw));
+      if (name) return name;
+    } catch {
+      // malformed block — try the next
+    }
+  }
+  if (/^https:\/\/([a-z]+\.)?linkedin\.com\/jobs\/view\//i.test(url)) {
+    const segs = docTitle.split(" | ").map(cleanName);
+    if (segs.length >= 3 && /^linkedin$/i.test(segs[segs.length - 1])) {
+      return segs[segs.length - 2];
+    }
+  }
+  return "";
+}
+
+/**
+ * A URL only gives "anovaexploration"; the page spells it "Anova Exploration".
+ * Takes the shortest page name that starts with the guess, else the guess.
+ */
+export function respellCompany(guess: string, names: string[]): string {
+  const squash = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const g = squash(guess);
+  if (!g) return "";
+  const hit = names
+    .map((n) => cleanName(n).replace(/\s+(careers|jobs)$/i, ""))
+    .filter((n) => squash(n).startsWith(g))
+    .sort((a, b) => a.length - b.length)[0];
+  return hit ?? guess[0].toUpperCase() + guess.slice(1);
 }

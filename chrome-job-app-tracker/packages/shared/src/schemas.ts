@@ -192,6 +192,8 @@ export const PendingPosting = z.object({
   url: z.string(),
   title: z.string(),
   description: z.string(),
+  company: z.string().optional(),
+  names: z.array(z.string()).optional(),
   at: z.number(),
 });
 export type PendingPosting = z.infer<typeof PendingPosting>;

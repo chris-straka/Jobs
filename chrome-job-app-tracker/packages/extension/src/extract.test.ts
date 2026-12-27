@@ -3,6 +3,7 @@ import {
   APPLY_TEXT,
   cleanText,
   detectTrack,
+  companyFromPage,
   dropJunkLines,
   entryForFalsePositive,
   guessRegion,
@@ -13,6 +14,7 @@ import {
   pickDescription,
   pickTitle,
   postingSignals,
+  respellCompany,
   samePostingText,
 } from "./extract.js";
 
@@ -329,5 +331,48 @@ describe("guessRegion", () => {
     expect(guessRegion("https://acme.com/j", "remote-first, work anywhere")).toBe("");
     expect(guessRegion("https://acme.com/j", "Toronto or London")).toBe("");
     expect(guessRegion("not a url", "")).toBe("");
+  });
+});
+
+describe("posting line breaks", () => {
+  it("keeps paragraphs and bullets apart", () => {
+    const text = "The Position\n\n\n  We are   hiring. \n\n- Build tools\n- Share\n- Test them\n";
+    expect(dropJunkLines(text)).toBe(
+      "The Position\n\nWe are hiring.\n\n- Build tools\n- Test them",
+    );
+  });
+
+  it("still recognises postings saved with their lines run together", () => {
+    expect(samePostingText("Data & AI\n\nTechnology\n- Build", "Data & AITechnologyBuild")).toBe(
+      true,
+    );
+  });
+});
+
+describe("companyFromPage", () => {
+  const url = "https://example.com/jobs/1";
+  const org = { "@type": "JobPosting", hiringOrganization: { name: 'Acme "Labs" Inc.' } };
+
+  it("reads the employer from JobPosting data, wherever it nests", () => {
+    for (const data of [org, [org], { "@graph": [{ "@type": "WebSite" }, org] }]) {
+      expect(companyFromPage(["{broken", JSON.stringify(data)], "", url)).toBe("Acme Labs Inc.");
+    }
+  });
+
+  it("reads LinkedIn's tab title on a job, and nowhere else", () => {
+    const title = "Engineer | Acme | LinkedIn";
+    expect(companyFromPage([], title, "https://www.linkedin.com/jobs/view/1")).toBe("Acme");
+    expect(companyFromPage([], title, "https://www.linkedin.com/feed/")).toBe("");
+    expect(companyFromPage([], title, url)).toBe("");
+  });
+});
+
+describe("respellCompany", () => {
+  it("spells the URL's guess the way the page does", () => {
+    const names = ["Anova Exploration Corp.", "Junior Engineer", "Anova Exploration"];
+    expect(respellCompany("anovaexploration", names)).toBe("Anova Exploration");
+    expect(respellCompany("acme", ["Acme Careers"])).toBe("Acme");
+    expect(respellCompany("acme", ["Other"])).toBe("Acme");
+    expect(respellCompany("", ["LinkedIn"])).toBe("");
   });
 });

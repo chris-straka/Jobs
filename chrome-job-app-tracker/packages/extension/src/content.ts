@@ -1,6 +1,7 @@
 import {
   APPLY_TEXT,
   cleanText,
+  companyFromPage,
   entryForFalsePositive,
   isDenied,
   pickDescription,
@@ -123,10 +124,14 @@ function tinyText(el: Element): boolean {
  */
 const SCRUB_SELECTOR = STATIC_SCRUB.join(",");
 
+/** Set apart by a blank line; other blocks only start a new one. */
+const PARAGRAPH = /^(p|h[1-6]|ul|ol|table|section|article)$/;
+
 function visibleText(el: Element, isRoot: boolean): string {
   // Same structural scrub as before, evaluated live per element.
   if (el.matches(SCRUB_SELECTOR)) return "";
   const tag = el.tagName.toLowerCase();
+  if (tag === "br") return "\n";
   if (
     !isRoot &&
     (tag === "div" ||
@@ -143,13 +148,21 @@ function visibleText(el: Element, isRoot: boolean): string {
   // The element's own direct text in sub-legible type is unreadable ink;
   // children re-evaluate with their own sizes on recursion.
   const illegible = tinyText(el);
+  const style = getComputedStyle(el);
+  const keepsBreaks = /^(pre|break-spaces)/.test(style.whiteSpace);
   let out = "";
   for (const node of el.childNodes) {
     if (node.nodeType === Node.TEXT_NODE) {
-      if (!illegible) out += node.textContent ?? "";
+      // Line breaks in the HTML source are only spaces on the page.
+      const text = node.textContent ?? "";
+      if (!illegible) out += keepsBreaks ? text : text.replace(/\s+/g, " ");
     } else if (node.nodeType === Node.ELEMENT_NODE) out += visibleText(node as Element, false);
   }
-  return out;
+  // Break lines where the page does, so paragraphs don't run together.
+  if (tag === "li") return `\n- ${out.trim()}`;
+  if (PARAGRAPH.test(tag)) return `\n\n${out}\n\n`;
+  if (style.display === "table-cell") return ` ${out} `;
+  return style.display.startsWith("inline") ? out : `\n${out}\n`;
 }
 
 function largestDiv(): PageCandidate | null {
@@ -173,6 +186,10 @@ export interface Posting {
   title: string;
   url: string;
   description: string;
+  /** The employer, when the page's own data names it. */
+  company: string;
+  /** Names the site goes by, to respell a company guessed from the URL. */
+  names: string[];
 }
 
 /**
@@ -201,6 +218,21 @@ export function readPosting(): Posting {
     title: pickTitle(h1, og, document.title),
     url: location.href,
     description: pickDescription(document.title, candidates),
+    company: companyFromPage(
+      [...document.querySelectorAll("script[type='application/ld+json']")].map(
+        (s) => s.textContent ?? "",
+      ),
+      document.title,
+      location.href,
+    ),
+    names: [
+      document.querySelector("meta[property='og:site_name']")?.getAttribute("content") ?? "",
+      ...document.title.split(/\s+[|\-–—]\s+/),
+      ...[...document.querySelectorAll("header img[alt]")].map((i) => i.getAttribute("alt") ?? ""),
+    ]
+      .map((n) => cleanText(n).slice(0, 80))
+      .filter((n) => n !== "")
+      .slice(0, 8),
   };
 }
 
@@ -212,35 +244,88 @@ function hasApplyButton(): boolean {
   return false;
 }
 
+const PILL_CSS = `
+  :host { all: initial; }
+  .bar {
+    --bg: #fff; --fg: #17202c; --muted: #667080; --hover: #eef0f3;
+    --line: rgb(0 0 0 / .08); --accent: #f0a020;
+    position: fixed; top: 16px; right: 16px; z-index: 2147483647;
+    display: flex; align-items: center; gap: 2px; max-width: 420px;
+    padding: 6px; overflow: hidden; border-radius: 14px;
+    font: 500 13px/1.4 system-ui, sans-serif; color: var(--fg);
+    background: var(--bg);
+    box-shadow: 0 0 0 1px var(--line), 0 8px 28px rgb(0 0 0 / .22);
+  }
+  .enter { animation: enter .42s cubic-bezier(.3, 1.3, .5, 1); }
+  .leave { animation: leave .16s ease-in forwards; }
+  @keyframes enter { from { opacity: 0; transform: translateY(-14px) scale(.95); } }
+  @keyframes leave { to { opacity: 0; transform: translateY(-8px) scale(.97); } }
+  .swap > * { animation: fade .22s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } }
+  button {
+    display: inline-flex; align-items: center; margin: 0; padding: 6px 11px;
+    font: inherit; color: var(--muted); background: none; border: 0;
+    border-radius: 9px; cursor: pointer; white-space: nowrap;
+    transition: background-color .15s, color .15s, transform .2s cubic-bezier(.3, 1.35, .5, 1);
+  }
+  button:hover { color: var(--fg); background: var(--hover); }
+  button:active { transform: scale(.95); }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.main { font-weight: 650; color: #17202c; background: var(--accent); margin-right: 4px; }
+  button.main:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+  button[data-act=x] { padding: 7px; }
+  button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+  span { padding: 0 8px; }
+  a { color: inherit; }
+  .timer { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: var(--accent);
+    transform-origin: left; animation: timer linear forwards; }
+  @keyframes timer { to { transform: scaleX(0); } }
+  @media (prefers-color-scheme: dark) {
+    .bar { --bg: #1b2027; --fg: #edf0f4; --muted: #a3adba; --hover: #2b323c; --line: rgb(255 255 255 / .1); --accent: #f5ac33; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+`;
+
+const CLOSE =
+  `<button data-act="x" title="Dismiss" aria-label="Dismiss">` +
+  `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+
 function removePill(): void {
-  document.getElementById(PILL_ID)?.remove();
+  const host = document.getElementById(PILL_ID);
+  if (!host) return;
+  // Gone at once for everything else; only the picture lingers.
+  host.removeAttribute("id");
+  host.shadowRoot?.querySelector(".bar")?.classList.add("leave");
+  window.setTimeout(() => host.remove(), 160);
 }
 
-/** Fixed-position pill. `actions` is button label → handler. */
+/**
+ * Bar at the top right, in a shadow root so the page's styles stay out.
+ * `actions` is button label → handler. The bar slides in once; after that
+ * only its contents change.
+ */
 function showPill(html: string, actions: Record<string, () => void>): void {
-  removePill();
-  const dark =
-    typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
-  const pill = document.createElement("div");
-  pill.id = PILL_ID;
-  pill.style.cssText =
-    "position:fixed;right:16px;top:16px;z-index:2147483647;max-width:340px;" +
-    `background:${dark ? "#1e1e1e" : "#fff"};color:${dark ? "#e8e8e8" : "#111"};` +
-    `border:1px solid ${dark ? "#555" : "#ccc"};border-radius:14px;padding:12px 14px;` +
-    "font:13px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.2)";
-  const btn =
-    `background:${dark ? "#3a3a3a" : "#f0f0f0"};color:${dark ? "#e8e8e8" : "#111"};` +
-    `border:1px solid ${dark ? "#555" : "#ccc"};border-radius:9px;` +
-    "padding:4px 12px;font:inherit;cursor:pointer";
-  pill.innerHTML = `<style>#${PILL_ID} button{${btn}}</style>` + html;
+  const old = document.getElementById(PILL_ID);
+  const host = document.createElement("div");
+  host.id = PILL_ID;
+  const root = host.attachShadow({ mode: "open" });
+  // Constructed, because a page's CSP can refuse a <style> element.
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(PILL_CSS);
+  root.adoptedStyleSheets = [sheet];
+  const bar = document.createElement("div");
+  bar.className = `bar ${old ? "swap" : "enter"}`;
+  bar.innerHTML = html;
   for (const [label, fn] of Object.entries(actions)) {
     // preventDefault for anchors (they carry href for the pointer cursor).
-    pill.querySelector(`[data-act='${label}']`)?.addEventListener("click", (e) => {
+    bar.querySelector(`[data-act='${label}']`)?.addEventListener("click", (e) => {
       e.preventDefault();
       fn();
     });
   }
-  document.body.appendChild(pill);
+  root.append(bar);
+  if (old) old.replaceWith(host);
+  else document.body.appendChild(host);
 }
 
 type PillMode = "untracked" | "draft" | "applied" | "ineligible";
@@ -250,7 +335,7 @@ function markAppliedAction(): void {
     .sendMessage({ type: "JAT_MARK_APPLIED", url: location.href })
     .then((r: unknown) => {
       const ok = (r as { ok?: boolean } | null)?.ok === true;
-      showPill(ok ? `<div>Marked applied ✓</div>` : `<div>Not tracked yet — save it first.</div>`, {
+      showPill(`<span>${ok ? "Marked applied ✓" : "Not saved yet"}</span>${CLOSE}`, {
         x: removePill,
       });
     });
@@ -263,7 +348,7 @@ function markAppliedAction(): void {
  */
 function reminderPill(mode: PillMode): void {
   const buttons =
-    `<button data-act="open">Open</button>` +
+    `<button class="main" data-act="open">${mode === "untracked" ? "Save" : "Open"}</button>` +
     (mode === "draft"
       ? `<button data-act="mark">Mark applied ✓</button>`
       : mode === "untracked"
@@ -272,9 +357,9 @@ function reminderPill(mode: PillMode): void {
         : mode === "ineligible"
           ? `<button data-act="undo-inelig">Undo</button>`
           : "") +
-    `<button data-act="x">✕</button>`;
+    CLOSE;
   const label = mode === "ineligible" ? `<span>Ineligible ✓</span>` : "";
-  showPill(`<div style="display:flex;gap:8px;align-items:center">${label}${buttons}</div>`, {
+  showPill(label + buttons, {
     // The background routes Open (tracked folder vs popup form) because
     // content scripts can open neither directly. The posting rides along:
     // the popup cannot always read the tab itself, so the pill hands over
@@ -286,7 +371,12 @@ function reminderPill(mode: PillMode): void {
         .sendMessage({
           type: "JAT_OPEN",
           url: location.href,
-          posting: { title: posting.title, description: posting.description },
+          posting: {
+            title: posting.title,
+            description: posting.description,
+            company: posting.company,
+            names: posting.names,
+          },
         })
         .catch(() => {});
     },
@@ -307,10 +397,9 @@ function reminderPill(mode: PillMode): void {
           // refused, and the pill says what it is instead of vanishing.
           if ((r as { ok?: boolean } | null)?.ok === true) {
             showPill(
-              `<div style="display:flex;gap:8px;align-items:center">` +
-                `<span>Added to the <a href="#" data-act="dash">List</a> ✓</span>` +
+              `<span>Added to the <a href="#" data-act="dash">List</a> ✓</span>` +
                 `<button data-act="undo">Undo</button>` +
-                `<button data-act="x">✕</button></div>`,
+                CLOSE,
               {
                 dash: () => {
                   void chrome.runtime.sendMessage({ type: "JAT_OPEN_DASHBOARD" }).catch(() => {});
@@ -338,7 +427,7 @@ function reminderPill(mode: PillMode): void {
             );
             armConfirmTimer();
           } else {
-            showPill(`<div>Already saved ✓ — can't mute a tracked posting.</div>`, {
+            showPill(`<span>Already saved ✓</span>${CLOSE}`, {
               x: removePill,
             });
           }
@@ -353,10 +442,7 @@ function reminderPill(mode: PillMode): void {
           if ((r as { ok?: boolean } | null)?.ok === true) {
             pillMode = "ineligible";
             showPill(
-              `<div style="display:flex;gap:8px;align-items:center">` +
-                `<span>Marked ineligible ✓</span>` +
-                `<button data-act="undo">Undo</button>` +
-                `<button data-act="x">✕</button></div>`,
+              `<span>Marked ineligible ✓</span>` + `<button data-act="undo">Undo</button>` + CLOSE,
               {
                 undo: () => {
                   clearConfirmTimer();
@@ -377,7 +463,7 @@ function reminderPill(mode: PillMode): void {
             );
             armConfirmTimer();
           } else {
-            showPill(`<div>Already saved ✓ — can't rule out a tracked posting.</div>`, {
+            showPill(`<span>Already saved ✓</span>${CLOSE}`, {
               x: removePill,
             });
           }
@@ -399,10 +485,9 @@ function reminderPill(mode: PillMode): void {
 
 function appliedPill(): void {
   showPill(
-    `<div><b>Just applied?</b> Mark it in the tracker.</div>` +
-      `<div style="margin-top:8px;display:flex;gap:8px">` +
-      `<button data-act="yes">Mark applied ✓</button>` +
-      `<button data-act="x">✕</button></div>`,
+    `<span>Just applied?</span>` +
+      `<button class="main" data-act="yes">Mark applied ✓</button>` +
+      CLOSE,
     {
       yes: markAppliedAction,
       x: removePill,
@@ -482,6 +567,10 @@ function clearConfirmTimer(): void {
 function armConfirmTimer(): void {
   clearConfirmTimer();
   confirmTimer = window.setTimeout(removePill, CONFIRM_MS);
+  const line = document.createElement("div");
+  line.className = "timer";
+  line.style.animationDuration = `${CONFIRM_MS}ms`;
+  document.getElementById(PILL_ID)?.shadowRoot?.querySelector(".bar")?.append(line);
 }
 
 void (async () => {
