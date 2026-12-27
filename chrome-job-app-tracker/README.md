@@ -1,7 +1,7 @@
 # chrome-job-app-tracker
 
-Click-to-capture companion for the Jobs repo. On a job posting, open the
-popup, confirm the fields, hit Save: the posting lands as a new
+Click-to-capture companion for the Jobs repo. On a job posting, hit Save in the
+bar at the bottom of the page and confirm the fields: the posting lands as a new
 `applications/YYYY-MM-DD_company_role/` folder with a fit report, exactly as
 if you had run `ja add` yourself.
 
@@ -15,13 +15,15 @@ Two parts, one thin and one doing the work:
 - `packages/extension/` — Manifest V3 extension. A content script extracts the
   posting text from the visible tab, line breaks included, and the company
   from the page's JobPosting data (else the URL, spelled as the page spells
-  it). It shows a bar with Save on likely postings, with "False positive" and
-  "Ineligible" buttons for the rest (see Skipped pages), and
-  watches apply-button clicks to offer one-click "Mark applied". A background
-  worker relays those to the server. The popup (company, role, track, region,
-  server URL, editable description) validates with Zod and POSTs to the local
-  server, and shows a server health dot. Nothing in the browser writes files —
-  browsers don't allow that.
+  it). On likely postings it shows a bar at the bottom of the page with Save and
+  "Not a job" (see Not job postings), and it watches apply-button clicks to
+  offer one-click "Mark applied". Save opens the form on the page itself; the
+  toolbar button opens the same form (`popup.html`), and is the fallback on pages
+  that refuse to show it. The form (company, role, country, resume, editable
+  posting text) validates with Zod and POSTs to the local server. Any site could
+  try to frame the form, so it stays blank without a one-time key that only the
+  content script gets. Nothing in the browser writes files: browsers don't allow
+  that.
 - `packages/server/` — local Bun server (default `http://127.0.0.1:8765`).
   Validates the capture, scaffolds via `@jat/core` (the same code `ja`
   runs), runs a deterministic fit analysis against `content/projects.yml`,
@@ -40,7 +42,7 @@ enforces one page and no TODO bullets, and suggested bullet ids are filtered
 against the library in code — unknown ids are dropped, so the model cannot
 invent experience into a factual document.
 
-### Skipped pages
+### Not job postings
 
 A page counts as a posting when it carries JobPosting data, or when two signs
 agree: an apply button, a jobs or careers address, a job-like title, or posting
@@ -49,7 +51,7 @@ wording. Length plays no part. The rules are in `postingSignals`
 
 The bar never shows on the sites in `NEVER_JOB_SITES`
 (`packages/shared/src/deny.ts`: Reddit, Wikipedia, webmail, search results) or on
-your own list. "False positive" adds this page or the whole site; the list page
+your own list. "Not a job" adds this page or the whole site; the list page
 takes any of these:
 
 | Entry                 | Skips                             |
@@ -58,12 +60,12 @@ takes any of these:
 | `*.example.com`       | the site and every subdomain      |
 | `example.com/account` | that page and everything under it |
 
-Both lists live in `.jat/` (`ignore.json`, `ineligible.json`), so they outlast
-updates and reinstalls: the extension merges them back in when it is installed
+The list lives in `.jat/ignore.json`, so it outlasts
+updates and reinstalls: the extension merges it back in when it is installed
 and when the browser starts. Changes made while the server is off are saved the
 next time it runs. To remove an entry, use the list page: one deleted from the
-file by hand comes back from the browser. The popup can still save a posting from
-a skipped page.
+file by hand comes back from the browser. The toolbar button can still save a posting
+from a page on the list.
 
 LinkedIn declutter (same extension, no server needed): on `linkedin.com`
 pages the content script hides the discovery modules — "People also
@@ -171,9 +173,8 @@ ja share                   # update by hand; add/status/extension do it already
 
 The model is DeepSeek, reached through ccez-words on this Mac, which adds the
 keyring's `deepseek` key (`keys key add deepseek`); this app never holds it. A
-save sends the posting, the bullet library, the skills list, and the invariants;
-the eligibility check sends the posting, work-auth line, degrees, and
-invariants. Contact details are never sent.
+save sends the posting, the bullet library, the skills list, and the invariants.
+Contact details are never sent.
 
 Overrides go in `chrome-job-app-tracker/.env` (git-ignored, loaded explicitly
 at startup regardless of working directory). `ja probe` sends a tiny completion
@@ -196,11 +197,8 @@ buttons and hides them again if the host is missing — copy buttons are always
 the fallback. `install.sh uninstall` removes it.
 
 Endpoints: `GET /health`, `POST /api/capture`, `GET /api/resolve?url=…`,
-`POST /api/status`, `POST /api/eligibility` (see `CaptureRequest`/`StatusRequest`/
-`EligibilityRequest` in `packages/shared/src/schemas.ts`). The popup's
-"Am I eligible?" button screens the posting against the repo's applicant
-facts (work-auth line, education, invariants) — advisory only, and marking
-ineligible stays a separate click.
+`POST /api/status` (see `CaptureRequest`/`StatusRequest` in
+`packages/shared/src/schemas.ts`).
 
 ## Fair-use note
 

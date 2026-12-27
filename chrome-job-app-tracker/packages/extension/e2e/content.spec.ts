@@ -109,33 +109,34 @@ test("content script extracts the posting from the real bundle", async ({ page }
     expect(result.posting?.description).not.toContain("TINY-FONT-INJECTION");
     expect(result.posting?.description).toContain("ZERO-SIZE-WRAPPER-KEPT");
 
-    // Pill is three buttons and nothing else.
+    // The bar is two buttons and nothing else.
+    await expect(page.locator("#jat-pill button")).toHaveCount(2);
     await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Save");
-    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("False positive");
+    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("Not a job");
     await expect(page.locator("#jat-pill")).not.toContainText("Save this job?");
 
-    // "False positive" asks how far to go; dismissing that changes nothing.
+    // "Not a job" asks how far to go; cancelling that changes nothing.
     await page.locator("#jat-pill button[data-act='no']").click();
     await expect(page.locator("#jat-pill button[data-act='site']")).toHaveText("All of 127.0.0.1");
-    await page.locator("#jat-pill button[data-act='x']").click();
+    await page.locator("#jat-pill button[data-act='back']").click();
     await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Save");
     // "This page" confirms and records only this page.
     await page.locator("#jat-pill button[data-act='no']").click();
     await page.locator("#jat-pill button[data-act='page']").click();
-    await expect(page.locator("#jat-pill")).toContainText("Added to the");
+    await expect(page.locator("#jat-pill")).toContainText("Added to Not job postings");
     await expect(page.locator("#jat-pill button[data-act='undo']")).toBeVisible();
     const store = await page.evaluate(
       () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},
     );
     expect(store["falsePositives"]).toContain("127.0.0.1/e2e/fixture-job.html");
-    // "List" opens the Manage page without dismissing the confirm.
+    // "List" opens the list page without dismissing the confirm.
     await page.locator("#jat-pill a[data-act='dash']").click();
     expect(await messages(page)).toContain("JAT_OPEN_DASHBOARD");
-    await expect(page.locator("#jat-pill")).toContainText("Added to the");
+    await expect(page.locator("#jat-pill")).toContainText("Added to Not job postings");
     // Undo puts the pill back and un-records the host.
     await page.locator("#jat-pill button[data-act='undo']").click();
     await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Save");
-    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("False positive");
+    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("Not a job");
     const afterUndo = await page.evaluate(
       () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},
     );
@@ -144,7 +145,7 @@ test("content script extracts the posting from the real bundle", async ({ page }
     // a receipt, not a workspace.
     await page.locator("#jat-pill button[data-act='no']").click();
     await page.locator("#jat-pill button[data-act='site']").click();
-    await expect(page.locator("#jat-pill")).toContainText("Added to the");
+    await expect(page.locator("#jat-pill")).toContainText("Added to Not job postings");
     const wholeSite = await page.evaluate(
       () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},
     );
@@ -219,7 +220,7 @@ test("tracked draft pill swaps false-positive for mark applied", async ({ page }
     await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
 
     await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Open");
-    await expect(page.locator("#jat-pill button[data-act='mark']")).toHaveText("Mark applied ✓");
+    await expect(page.locator("#jat-pill button[data-act='mark']")).toHaveText("Mark applied");
     await expect(page.locator("#jat-pill button[data-act='no']")).toHaveCount(0);
 
     // Mark applied confirms through the background resolve.
@@ -238,7 +239,7 @@ test("tracked draft pill swaps false-positive for mark applied", async ({ page }
   }
 });
 
-test("tracked applied pill shows only open and dismiss", async ({ page }) => {
+test("tracked applied pill says so and only opens", async ({ page }) => {
   const site = await startStatic(pkgDir);
   try {
     await bootPill(page, { tracked: true, applied: true });
@@ -246,7 +247,8 @@ test("tracked applied pill shows only open and dismiss", async ({ page }) => {
     await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
 
     await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Open");
-    await expect(page.locator("#jat-pill button")).toHaveCount(2);
+    await expect(page.locator("#jat-pill")).toContainText("Applied ✓");
+    await expect(page.locator("#jat-pill button")).toHaveCount(1);
     await expect(page.locator("#jat-pill button[data-act='mark']")).toHaveCount(0);
     await expect(page.locator("#jat-pill button[data-act='no']")).toHaveCount(0);
   } finally {
@@ -260,14 +262,14 @@ test("apply click on an untracked page keeps the reminder menu", async ({ page }
     await bootPill(page, { tracked: false, applied: false });
     await page.goto(`${site.url}/e2e/fixture-job.html`);
     await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
-    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("False positive");
+    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("Not a job");
 
     // The posting's own Apply button is not an application: with nothing
-    // tracked there is nothing to mark, so the False positive menu stays.
+    // tracked there is nothing to mark, so the menu stays.
     await page.locator("article button").click();
     await page.waitForTimeout(1200);
-    await expect(page.locator("#jat-pill")).not.toContainText("Just applied?");
-    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("False positive");
+    await expect(page.locator("#jat-pill")).not.toContainText("Did you apply?");
+    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("Not a job");
   } finally {
     site.close();
   }
@@ -281,7 +283,9 @@ test("apply click on a tracked draft asks about the application", async ({ page 
     await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
 
     await page.locator("article button").click();
-    await expect(page.locator("#jat-pill")).toContainText("Just applied?");
+    await expect(page.locator("#jat-pill")).toContainText("Did you apply?");
+    await page.locator("#jat-pill button[data-act='later']").click();
+    await expect(page.locator("#jat-pill button[data-act='mark']")).toBeVisible();
   } finally {
     site.close();
   }
@@ -325,7 +329,6 @@ test("open hands the verdict-time posting to the background", async ({ page }) =
     await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
 
     await page.locator("#jat-pill button[data-act='open']").click();
-    // Open no longer dismisses the pill — only False positive and ✕ do.
     await expect(page.locator("#jat-pill button[data-act='open']")).toBeVisible();
     const lastOpen = (await page.evaluate(
       () => (window as unknown as { __jatLastOpen?: unknown }).__jatLastOpen,
@@ -333,26 +336,6 @@ test("open hands the verdict-time posting to the background", async ({ page }) =
     expect(lastOpen?.url).toContain("/e2e/fixture-job.html");
     expect(lastOpen?.posting?.title).toContain("Senior Backend Engineer");
     expect(lastOpen?.posting?.description).toContain("exactly-once");
-  } finally {
-    site.close();
-  }
-});
-
-test("ineligible button marks the posting and shows its state", async ({ page }) => {
-  const site = await startStatic(pkgDir);
-  try {
-    await bootPill(page, { tracked: false, applied: false });
-    await page.goto(`${site.url}/e2e/fixture-job.html`);
-    await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
-
-    await expect(page.locator("#jat-pill button[data-act='inelig']")).toHaveText("Ineligible");
-    await page.locator("#jat-pill button[data-act='inelig']").click();
-    await expect(page.locator("#jat-pill")).toContainText("Marked ineligible");
-    expect(await messages(page)).toContain("JAT_INELIGIBLE_MARK");
-    // Undo puts the reminder menu back.
-    await page.locator("#jat-pill button[data-act='undo']").click();
-    await expect(page.locator("#jat-pill button[data-act='inelig']")).toHaveText("Ineligible");
-    expect(await messages(page)).toContain("JAT_INELIGIBLE_UNMARK");
   } finally {
     site.close();
   }
@@ -408,4 +391,24 @@ test("a three-line posting gets the bar, a long discussion doesn't", async ({ pa
   );
   await page.waitForTimeout(500);
   await expect(page.locator("#jat-pill")).toHaveCount(0);
+});
+
+test("the bar stays clear of what a page pins to the bottom", async ({ page }) => {
+  await bootPill(page, { tracked: false, applied: false });
+  await page.route("**/*", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><title>Junior Developer</title><body>
+        <p>Small shop in Springfield needs a hand with its website, two days a week.</p>
+        <div style="position:fixed;bottom:0;left:0;right:0;height:80px"><button>Apply</button></div>`,
+    }),
+  );
+  await page.goto("https://acme.test/hello");
+  await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
+  const bar = page.locator("#jat-pill .bar");
+  const gap = async (): Promise<number> => {
+    const box = await bar.boundingBox();
+    return (page.viewportSize()?.height ?? 0) - (box ? box.y + box.height : 0);
+  };
+  await expect.poll(gap).toBeGreaterThan(80);
 });

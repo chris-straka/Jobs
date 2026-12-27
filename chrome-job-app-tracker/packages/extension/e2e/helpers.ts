@@ -11,7 +11,7 @@ export const pkgDir = path.resolve(e2eDir, "..");
 export const jobsRoot = path.resolve(pkgDir, "..", "..", "..");
 
 export const JD =
-  "Backend engineer. Kafka event streaming, Docker deployments, distributed systems, " +
+  "Backend engineer in Toronto, Ontario. Kafka event streaming, Docker deployments, distributed systems, " +
   "Postgres, gRPC. ".repeat(10);
 
 /** Temp Jobs repo: content + templates copied (Typst will not follow symlinks

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
-    <title>ja: Skipped pages</title>
+    <title>Not job postings</title>
     <style>
       /* Amber and navy, as in the popup. */
       :root {
@@ -50,7 +50,7 @@
         display: flex;
         align-items: center;
         gap: 12px;
-        margin: 0 0 40px;
+        margin: 0;
         font-size: 24px;
         font-weight: 700;
         letter-spacing: -0.015em;
@@ -59,22 +59,13 @@
         width: 32px;
         height: 32px;
       }
-      section + section {
-        margin-top: 48px;
-      }
-      h2 {
-        margin: 0;
-        font-size: 16px;
-        font-weight: 650;
-      }
       .count {
-        margin-left: 4px;
         color: var(--muted);
         font-weight: 500;
         font-variant-numeric: tabular-nums;
       }
       p {
-        margin: 2px 0 14px;
+        margin: 10px 0 18px;
         color: var(--muted);
         text-wrap: pretty;
       }
@@ -217,7 +208,6 @@
         line-height: 1.8;
       }
       #offline {
-        margin: -20px 0 32px;
         padding: 10px 13px;
         color: var(--fg);
         background: var(--panel);
@@ -239,49 +229,32 @@
     </style>
   </head>
   <body>
-    <h1><img src="icons/icon128.png" alt="" />Skipped pages</h1>
+    <h1>
+      <img src="icons/icon128.png" alt="" />Not job postings
+      <span class="count" id="fp-count">0</span>
+    </h1>
+    <p>The save bar never shows on these. Use *.example.com to include every subdomain.</p>
     <p id="offline" role="status" hidden>
       Changes are kept in this browser for now. They'll be saved to your Jobs folder when the server
       is running.
     </p>
-    <section>
-      <h2>Not job postings <span class="count" id="fp-count">0</span></h2>
-      <p>The save bar never shows on these. Use *.example.com to include every subdomain.</p>
-      <form id="fp-form">
-        <input
-          id="fp-input"
-          aria-label="Site or page to skip"
-          placeholder="Site or page link"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button class="primary" type="submit">Add</button>
-      </form>
-      <p id="fp-error" class="error" role="alert" hidden></p>
-      <ul id="fp-list" class="rows" hidden></ul>
-      <p id="fp-empty" class="empty" hidden>Nothing added yet.</p>
-      <details>
-        <summary><span id="builtin-count"></span> sites are always skipped</summary>
-        <ul id="builtin-list"></ul>
-      </details>
-    </section>
-    <section>
-      <h2>Ineligible postings <span class="count" id="in-count">0</span></h2>
-      <p>Real jobs you've ruled out. The bar marks them so you don't look twice.</p>
-      <form id="in-form">
-        <input
-          id="in-input"
-          aria-label="Posting to mark ineligible"
-          placeholder="Posting link"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button class="primary" type="submit">Add</button>
-      </form>
-      <p id="in-error" class="error" role="alert" hidden></p>
-      <ul id="in-list" class="rows" hidden></ul>
-      <p id="in-empty" class="empty" hidden>Nothing ruled out yet.</p>
-    </section>
+    <form id="fp-form">
+      <input
+        id="fp-input"
+        aria-label="Site or page that isn't a job posting"
+        placeholder="Site or page link"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button class="primary" type="submit">Add</button>
+    </form>
+    <p id="fp-error" class="error" role="alert" hidden></p>
+    <ul id="fp-list" class="rows" hidden></ul>
+    <p id="fp-empty" class="empty" hidden>Nothing added yet.</p>
+    <details>
+      <summary><span id="builtin-count"></span> sites are built in</summary>
+      <ul id="builtin-list"></ul>
+    </details>
     <script src="dist/dashboard.js"></script>
   </body>
 </html>

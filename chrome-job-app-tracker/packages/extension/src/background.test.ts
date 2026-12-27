@@ -90,7 +90,7 @@ const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch;
     return { ok: true, json: async () => ({ ok: true }) };
   }
   fetchCalls.push({ url, init });
-  const list = /\/api\/(ignore|ineligible)$/.exec(url)?.[1];
+  const list = /\/api\/(ignore)$/.exec(url)?.[1];
   if (list) {
     if (!healthy) throw new Error("offline");
     if (init?.method === "POST") {
@@ -130,7 +130,7 @@ beforeEach(() => {
   openPages = [];
   reloads = 0;
   keeps = () => true;
-  files = { ignore: { falsePositives: [] }, ineligible: { ineligible: [] } };
+  files = { ignore: { falsePositives: [] } };
   for (const k of Object.keys(localStore)) delete localStore[k];
   for (const k of Object.keys(sessionStore)) delete sessionStore[k];
 });
@@ -159,7 +159,6 @@ describe("JAT_PILL_STATE", () => {
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
       tracked: false,
       applied: false,
-      ineligible: false,
     });
   });
 
@@ -168,7 +167,6 @@ describe("JAT_PILL_STATE", () => {
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
       tracked: true,
       applied: false,
-      ineligible: false,
     });
   });
 
@@ -177,7 +175,6 @@ describe("JAT_PILL_STATE", () => {
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
       tracked: true,
       applied: true,
-      ineligible: false,
     });
   });
 
@@ -186,7 +183,6 @@ describe("JAT_PILL_STATE", () => {
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
       tracked: true,
       applied: false,
-      ineligible: false,
     });
   });
 
@@ -195,19 +191,18 @@ describe("JAT_PILL_STATE", () => {
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
       tracked: false,
       applied: false,
-      ineligible: false,
     });
   });
 });
 
 describe("JAT_OPEN", () => {
-  it("opens the popup form for untracked URLs", async () => {
+  it("hands untracked URLs the on-page form and its one-time key", async () => {
     routes.resolve = { ok: true, body: resolveBody(null) };
-    expect(await send("JAT_OPEN", { url: "https://example.com/jobs/1" })).toEqual({
-      ok: true,
-      via: "popup",
-    });
-    expect(popupOpens).toBe(1);
+    const answer = await send("JAT_OPEN", { url: "https://example.com/jobs/1" });
+    const key = sessionStore["formKey"];
+    expect(key).toBeTruthy();
+    expect(answer).toEqual({ ok: true, via: "form", key });
+    expect(popupOpens).toBe(0);
     expect(fetchCalls.some((c) => c.url.includes("/api/open"))).toBe(false);
   });
 
@@ -223,21 +218,29 @@ describe("JAT_OPEN", () => {
     expect(popupOpens).toBe(0);
   });
 
-  it("falls back to the popup when the folder open fails", async () => {
+  it("falls back to the form when the folder open fails", async () => {
     const folder = "applications/2026-09-09_acme_x";
     routes.resolve = { ok: true, body: resolveBody(folder, "draft") };
     routes.open = { ok: false, body: { error: "could not open" } };
-    expect(await send("JAT_OPEN", { url: "https://example.com/jobs/1" })).toEqual({
-      ok: true,
-      via: "popup",
+    expect(await send("JAT_OPEN", { url: "https://example.com/jobs/1" })).toMatchObject({
+      via: "form",
     });
-    expect(popupOpens).toBe(1);
   });
 
-  it("reports failure when the server is offline and the popup refuses", async () => {
+  it("still shows the form when the server is offline", async () => {
     routes.resolve = new Error("connection refused");
+    expect(await send("JAT_OPEN", { url: "https://example.com/jobs/1" })).toMatchObject({
+      via: "form",
+    });
+  });
+});
+
+describe("JAT_OPEN_POPUP", () => {
+  it("opens the toolbar popup for pages that refuse the form", async () => {
+    expect(await send("JAT_OPEN_POPUP")).toEqual({ ok: true, via: "popup" });
+    expect(popupOpens).toBe(1);
     popupFails = true;
-    expect(await send("JAT_OPEN", { url: "https://example.com/jobs/1" })).toEqual({ ok: false });
+    expect(await send("JAT_OPEN_POPUP")).toEqual({ ok: false });
   });
 });
 
@@ -269,7 +272,6 @@ describe("JAT_PILL_STATE compatibility", () => {
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
       tracked: true,
       applied: false,
-      ineligible: false,
     });
   });
 });
@@ -365,7 +367,7 @@ describe("JAT_FP_UNREPORT", () => {
   });
 });
 
-describe("keeping the lists", () => {
+describe("keeping the list", () => {
   const report = (path: string): Promise<unknown> =>
     send("JAT_FP_REPORT", {
       host: "example.com",
@@ -373,15 +375,11 @@ describe("keeping the lists", () => {
       url: `https://example.com${path}`,
     });
 
-  it("gives a fresh install its lists back without a page visit", async () => {
-    files = {
-      ignore: { falsePositives: ["*.old.com"] },
-      ineligible: { ineligible: ["https://a.com/1"] },
-    };
+  it("gives a fresh install its list back without a page visit", async () => {
+    files = { ignore: { falsePositives: ["*.old.com"] } };
     for (const fn of onInstalled) fn();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(localStore["falsePositives"]).toEqual(["*.old.com"]);
-    expect(localStore["ineligibleUrls"]).toEqual(["https://a.com/1"]);
   });
 
   it("adds to the file from an empty browser, never replaces it", async () => {
@@ -421,79 +419,8 @@ describe("keeping the lists", () => {
   });
 });
 
-describe("JAT_INELIGIBLE_MARK", () => {
-  it("stores the canonical URL for untracked postings", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    expect(
-      await send("JAT_INELIGIBLE_MARK", {
-        url: "https://www.example.com/jobs/1/?utm_source=x#apply",
-      }),
-    ).toEqual({ ok: true });
-    expect(localStore["ineligibleUrls"]).toEqual(["https://example.com/jobs/1"]);
-  });
-
-  it("refuses tracked URLs — a saved posting is never ineligible", async () => {
-    routes.resolve = { ok: true, body: resolveBody("applications/2026-09-09_acme_x", "draft") };
-    expect(await send("JAT_INELIGIBLE_MARK", { url: "https://example.com/jobs/1" })).toEqual({
-      ok: false,
-      reason: "tracked",
-    });
-    expect(localStore["ineligibleUrls"]).toBeUndefined();
-  });
-
-  it("refuses unreadable URLs", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    expect(await send("JAT_INELIGIBLE_MARK", { url: "not a url" })).toEqual({
-      ok: false,
-      reason: "unreadable",
-    });
-    expect(localStore["ineligibleUrls"]).toBeUndefined();
-  });
-});
-
-describe("JAT_INELIGIBLE_UNMARK", () => {
-  it("removes the canonical URL and pushes storage to disk", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    await send("JAT_INELIGIBLE_MARK", { url: "https://example.com/jobs/1?utm_source=x" });
-    expect(localStore["ineligibleUrls"]).toEqual(["https://example.com/jobs/1"]);
-    expect(await send("JAT_INELIGIBLE_UNMARK", { url: "https://example.com/jobs/1" })).toEqual({
-      ok: true,
-    });
-    expect(localStore["ineligibleUrls"]).toEqual([]);
-    const pushes = fetchCalls.filter(
-      (c) => c.url.includes("/api/ineligible") && (c.init?.method ?? "GET") === "POST",
-    );
-    const last = pushes[pushes.length - 1];
-    expect(last).toBeDefined();
-    const body = JSON.parse((last?.init as { body?: string } | undefined)?.body ?? "{}") as {
-      ineligible?: string[];
-    };
-    expect(body.ineligible).toEqual([]);
-  });
-});
-
-describe("JAT_PILL_STATE ineligible", () => {
-  it("flags listed URLs despite tracking-param noise", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    localStore["ineligibleUrls"] = ["https://example.com/jobs/1"];
-    expect(
-      await send("JAT_PILL_STATE", { url: "https://www.example.com/jobs/1/?utm_source=x" }),
-    ).toEqual({ tracked: false, applied: false, ineligible: true });
-  });
-
-  it("prefers tracked state over ineligible", async () => {
-    routes.resolve = { ok: true, body: resolveBody("applications/2026-09-09_acme_x", "draft") };
-    localStore["ineligibleUrls"] = ["https://example.com/jobs/1"];
-    expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
-      tracked: true,
-      applied: false,
-      ineligible: false,
-    });
-  });
-});
-
 describe("JAT_OPEN_DASHBOARD", () => {
-  it("opens the Manage page in a new tab", async () => {
+  it("opens the list page in a new tab", async () => {
     expect(await send("JAT_OPEN_DASHBOARD")).toEqual({ ok: true });
     expect(createdTabs).toEqual([{ url: "chrome-extension://fake/dashboard.html" }]);
   });
@@ -542,7 +469,6 @@ describe("starting the server on demand", () => {
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
       tracked: true,
       applied: false,
-      ineligible: false,
     });
     expect(nativeCalls).toHaveLength(1);
   });

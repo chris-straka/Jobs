@@ -1,22 +1,13 @@
 import {
   PENDING_POSTING_KEY,
   PendingPosting,
-  canonicalPostingUrl,
   normalizeFalsePositiveEntry,
   OpenResponse,
   ResolveResponse,
   StatusResponse,
 } from "@jat/shared";
-import {
-  DEFAULT_SERVER,
-  FALSE_POSITIVES,
-  INELIGIBLE,
-  addToList,
-  readList,
-  removeFromList,
-  serverBase,
-  syncList,
-} from "./lists.js";
+import { DEFAULT_SERVER, addToList, removeFromList, serverBase, syncList } from "./lists.js";
+import { FORM_KEY } from "./form-frame.js";
 
 const NATIVE_HOST = "com.jobs.jat";
 /** A cold start takes about 0.3 s; past this the host or server is broken. */
@@ -134,13 +125,13 @@ interface FpResult {
 }
 
 /**
- * Bring both lists level with their files, starting the server if need be.
+ * Bring the list level with its file, starting the server if need be.
  * Runs at install and browser start too, so a reinstalled extension has its
- * lists back before the first page loads.
+ * list back before the first page loads.
  */
-async function syncLists(): Promise<void> {
+async function startAndSync(): Promise<void> {
   await ensureServer();
-  await Promise.all([syncList(FALSE_POSITIVES), syncList(INELIGIBLE)]);
+  await syncList();
 }
 
 /**
@@ -172,8 +163,8 @@ async function reportFalsePositive(
     normalizeFalsePositiveEntry(url) ??
     normalizeFalsePositiveEntry(host);
   if (!entry) return { ok: false, reason: "unreadable" };
-  await addToList(FALSE_POSITIVES, [entry]);
-  await syncList(FALSE_POSITIVES);
+  await addToList(entry);
+  await syncList();
   return { ok: true };
 }
 
@@ -187,61 +178,19 @@ async function unreportFalsePositive(
     normalizeFalsePositiveEntry(rawEntry) ??
     (url ? normalizeFalsePositiveEntry(url) : null) ??
     normalizeFalsePositiveEntry(host);
-  if (entry) await removeFromList(FALSE_POSITIVES, entry);
-  await syncList(FALSE_POSITIVES);
+  if (entry) await removeFromList(entry);
+  await syncList();
   return { ok: true };
-}
-
-/**
- * A ruled-out posting is never a tracked one: marking refuses saved URLs
- * so an application can never be buried under Ineligible.
- */
-async function markIneligible(url: string): Promise<FpResult> {
-  const canonical = canonicalPostingUrl(url);
-  let parsed: URL;
-  try {
-    parsed = new URL(canonical);
-  } catch {
-    return { ok: false, reason: "unreadable" };
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { ok: false, reason: "unreadable" };
-  }
-  await ensureServer();
-  const base = await serverBase();
-  try {
-    const res = await fetch(`${base}/api/resolve?url=${encodeURIComponent(url)}`);
-    const tracked = ResolveResponse.safeParse(await res.json());
-    if (tracked.success && tracked.data.folder) return { ok: false, reason: "tracked" };
-  } catch {
-    // Server offline — nothing tracked that we know of; record the mark.
-  }
-  await addToList(INELIGIBLE, [canonical]);
-  await syncList(INELIGIBLE);
-  return { ok: true };
-}
-
-/** Pill Undo: unmark the posting and push the on-disk list. */
-async function unmarkIneligible(url: string): Promise<FpResult> {
-  await removeFromList(INELIGIBLE, canonicalPostingUrl(url));
-  await syncList(INELIGIBLE);
-  return { ok: true };
-}
-
-/** Whether this URL sits on the ineligible list (canonical compare). */
-async function isIneligible(url: string): Promise<boolean> {
-  return (await readList(INELIGIBLE)).includes(canonicalPostingUrl(url));
 }
 
 interface PillState {
   tracked: boolean;
   applied: boolean;
-  ineligible: boolean;
 }
 
 /** Content-script pill: which buttons make sense for this URL. */
 async function pillState(url: string): Promise<PillState> {
-  const untracked = { tracked: false, applied: false, ineligible: await isIneligible(url) };
+  const untracked = { tracked: false, applied: false };
   const base = await serverBase();
   try {
     const res = await fetch(`${base}/api/resolve?url=${encodeURIComponent(url)}`);
@@ -250,7 +199,7 @@ async function pillState(url: string): Promise<PillState> {
     // Unknown status keeps the Mark applied path (the click re-resolves).
     // Tracked always wins: a saved application shows its real state.
     const applied = !!parsed.data.status && parsed.data.status !== "draft";
-    return { tracked: true, applied, ineligible: false };
+    return { tracked: true, applied };
   } catch {
     // Server offline — plain pill; Open falls back to the popup.
     return untracked;
@@ -270,6 +219,8 @@ async function openPopup(): Promise<OpenResult> {
 interface OpenResult {
   ok: boolean;
   via?: string;
+  /** Lets the page's copy of the form load; see {@link issueFormKey}. */
+  key?: string;
 }
 
 /** Pill "List" link: content scripts cannot open tabs themselves. */
@@ -293,6 +244,7 @@ async function stashPendingPosting(url: string, posting: unknown): Promise<void>
     description?: unknown;
     company?: unknown;
     names?: unknown;
+    country?: unknown;
   };
   const title = typeof p.title === "string" ? p.title : "";
   const description = typeof p.description === "string" ? p.description : "";
@@ -304,6 +256,7 @@ async function stashPendingPosting(url: string, posting: unknown): Promise<void>
     description,
     company: typeof p.company === "string" ? p.company : undefined,
     names: Array.isArray(p.names) ? p.names.filter((n) => typeof n === "string") : undefined,
+    country: p.country,
     at: Date.now(),
   });
   if (!parsed.success) return;
@@ -315,9 +268,20 @@ async function stashPendingPosting(url: string, posting: unknown): Promise<void>
 }
 
 /**
- * Pill Open: tracked URLs open in VS Code (or Finder without the `code`
- * CLI) via the server; everything else gets the popup form. A failed
- * folder-open falls through to the popup, whose saved state carries the
+ * The save form opens inside the posting's own page, so any site could try
+ * to frame it. The form stays blank without this one-time key, which only
+ * the content script is given.
+ */
+async function issueFormKey(): Promise<string> {
+  const key = crypto.randomUUID();
+  await chrome.storage.session.set({ [FORM_KEY]: key });
+  return key;
+}
+
+/**
+ * Pill Save/Open: tracked URLs open in VS Code (or Finder without the `code`
+ * CLI) via the server; everything else gets the form, on the page. A failed
+ * folder-open falls through to the form, whose saved state carries the
  * opener links.
  */
 async function openPosting(url: string, posting: unknown): Promise<OpenResult> {
@@ -337,13 +301,13 @@ async function openPosting(url: string, posting: unknown): Promise<OpenResult> {
       if (openRes.ok && opened.success) return { ok: true, via: opened.data.via };
     }
   } catch {
-    // Server offline — the popup is the only move.
+    // Server offline — the form is the only move.
   }
-  return openPopup();
+  return { ok: true, via: "form", key: await issueFormKey() };
 }
 
-chrome.runtime.onInstalled.addListener(() => void syncLists());
-chrome.runtime.onStartup.addListener(() => void syncLists());
+chrome.runtime.onInstalled.addListener(() => void startAndSync());
+chrome.runtime.onStartup.addListener(() => void startAndSync());
 
 // Message hub for content scripts (which cannot reach the local server
 // directly). Popup pages call the server themselves, but start it from here.
@@ -362,7 +326,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // Without the server a saved posting looks new, so start it first.
       await ensureServer();
       // Unawaited: the next page's check then sees the file's entries too.
-      void syncLists();
+      void startAndSync();
       sendResponse(await pillState(String(msg.url ?? "")));
     })();
     return true;
@@ -373,6 +337,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg?.type === "JAT_OPEN") {
     void openPosting(String(msg.url ?? ""), msg.posting).then(sendResponse);
+    return true;
+  }
+  // The page refused to show the form: Chrome's own popup always works.
+  if (msg?.type === "JAT_OPEN_POPUP") {
+    void openPopup().then(sendResponse);
     return true;
   }
   if (msg?.type === "JAT_FP_REPORT") {
@@ -389,14 +358,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       msg.entry,
       typeof msg.url === "string" ? msg.url : undefined,
     ).then(sendResponse);
-    return true;
-  }
-  if (msg?.type === "JAT_INELIGIBLE_MARK") {
-    void markIneligible(String(msg.url ?? "")).then(sendResponse);
-    return true;
-  }
-  if (msg?.type === "JAT_INELIGIBLE_UNMARK") {
-    void unmarkIneligible(String(msg.url ?? "")).then(sendResponse);
     return true;
   }
   if (msg?.type === "JAT_OPEN_DASHBOARD") {

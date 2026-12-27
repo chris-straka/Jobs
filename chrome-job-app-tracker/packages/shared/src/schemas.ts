@@ -149,41 +149,6 @@ export const FalsePositives = z.object({
 export type FalsePositives = z.infer<typeof FalsePositives>;
 
 /**
- * Postings the user ruled out (e.g. graduation-window mismatch): canonical
- * posting URLs. The pill shows an Ineligible state on these instead of the
- * save reminder; the tracker stays for real applications only.
- */
-export const IneligibleList = z.object({
-  ineligible: z.array(z.string()),
-});
-export type IneligibleList = z.infer<typeof IneligibleList>;
-
-export const EligibilityVerdict = z.enum(["eligible", "ineligible", "uncertain"]);
-export type EligibilityVerdict = z.infer<typeof EligibilityVerdict>;
-
-/** What the popup sends the local server for one eligibility check. */
-export const EligibilityRequest = z.object({
-  title: z.string().max(200),
-  description: z.string().min(1, "posting text looks empty").max(20000),
-  region: Region,
-  url: z.string().url().optional(),
-});
-export type EligibilityRequest = z.infer<typeof EligibilityRequest>;
-
-/**
- * Advisory screening verdict, never legal advice: `uncertain` whenever the
- * posting is silent or ambiguous (e.g. no visa mention), with reasons
- * saying what to verify. `disabled` when no model is configured.
- */
-export const EligibilityResponse = z.object({
-  disabled: z.boolean(),
-  verdict: EligibilityVerdict,
-  reasons: z.array(z.string()),
-  raw: z.string().nullable(),
-});
-export type EligibilityResponse = z.infer<typeof EligibilityResponse>;
-
-/**
  * Pill-to-popup handoff: the content script stashes the exact posting the
  * pill verdict used, because the popup's own tab query is not always
  * permitted to see the tab (programmatic openPopup grants no activeTab).
@@ -194,6 +159,7 @@ export const PendingPosting = z.object({
   description: z.string(),
   company: z.string().optional(),
   names: z.array(z.string()).optional(),
+  country: Region.optional().catch(undefined),
   at: z.number(),
 });
 export type PendingPosting = z.infer<typeof PendingPosting>;

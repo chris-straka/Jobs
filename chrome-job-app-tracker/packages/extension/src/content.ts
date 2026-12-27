@@ -1,14 +1,17 @@
 import { isDenied, siteEntry } from "@jat/shared/deny";
+import type { FormMessage } from "./form-frame.js";
 import {
   APPLY_TEXT,
   cleanText,
   companyFromPage,
+  countryFromPage,
   entryForFalsePositive,
   hasJobPosting,
   pickDescription,
   pickTitle,
   postingSignals,
   type PageCandidate,
+  type RegionCode,
 } from "./extract.js";
 
 const SELECTORS = [
@@ -191,6 +194,8 @@ export interface Posting {
   company: string;
   /** Names the site goes by, to respell a company guessed from the URL. */
   names: string[];
+  /** Where the job is, when the page's own data says. */
+  country: RegionCode | "";
 }
 
 /**
@@ -224,6 +229,7 @@ export function readPosting(): Posting {
     url: location.href,
     description: pickDescription(document.title, candidates),
     company: companyFromPage(jsonLd(), document.title, location.href),
+    country: countryFromPage(jsonLd()),
     names: [
       document.querySelector("meta[property='og:site_name']")?.getAttribute("content") ?? "",
       ...document.title.split(/\s+[|\-–—]\s+/),
@@ -247,13 +253,16 @@ function controlLabels(): string[] {
     .filter((label) => label.length > 0 && label.length < 60);
 }
 
+/** Space between the bar and the bottom of the window. */
+const BAR_GAP = 24;
+
 const PILL_CSS = `
   :host { all: initial; }
   .bar {
     --bg: #fff; --fg: #17202c; --muted: #667080; --hover: #eef0f3;
     --line: rgb(0 0 0 / .08); --accent: #f0a020;
-    position: fixed; top: 16px; right: 16px; z-index: 2147483647;
-    display: flex; align-items: center; gap: 2px; max-width: 420px;
+    position: fixed; bottom: ${BAR_GAP}px; left: 50%; translate: -50%; z-index: 2147483647;
+    display: flex; align-items: center; gap: 2px; width: max-content; max-width: calc(100vw - 32px);
     padding: 6px; overflow: hidden; border-radius: 14px;
     font: 500 13px/1.4 system-ui, sans-serif; color: var(--fg);
     background: var(--bg);
@@ -261,8 +270,8 @@ const PILL_CSS = `
   }
   .enter { animation: enter .42s cubic-bezier(.3, 1.3, .5, 1); }
   .leave { animation: leave .16s ease-in forwards; }
-  @keyframes enter { from { opacity: 0; transform: translateY(-14px) scale(.95); } }
-  @keyframes leave { to { opacity: 0; transform: translateY(-8px) scale(.97); } }
+  @keyframes enter { from { opacity: 0; transform: translateY(14px) scale(.95); } }
+  @keyframes leave { to { opacity: 0; transform: translateY(8px) scale(.97); } }
   .swap > * { animation: fade .22s ease-out; }
   @keyframes fade { from { opacity: 0; transform: translateY(4px); } }
   button {
@@ -279,8 +288,6 @@ const PILL_CSS = `
   button.pick { color: var(--fg); background: var(--hover); margin-right: 4px; }
   button.pick:hover { background: color-mix(in srgb, var(--accent) 24%, var(--hover)); }
   button[data-act=site] { display: block; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
-  button[data-act=x] { padding: 7px; }
-  button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
   span { padding: 0 8px; }
   a { color: inherit; }
   .timer { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: var(--accent);
@@ -292,10 +299,6 @@ const PILL_CSS = `
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 `;
 
-const CLOSE =
-  `<button data-act="x" title="Dismiss" aria-label="Dismiss">` +
-  `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
-
 function removePill(): void {
   const host = document.getElementById(PILL_ID);
   if (!host) return;
@@ -306,11 +309,13 @@ function removePill(): void {
 }
 
 /**
- * Bar at the top right, in a shadow root so the page's styles stay out.
+ * Bar at the bottom centre, in a shadow root so the page's styles stay out.
  * `actions` is button label → handler. The bar slides in once; after that
  * only its contents change.
  */
 function showPill(html: string, actions: Record<string, () => void>): void {
+  // An older receipt's timer must not take this bar down.
+  clearReceiptTimer();
   const old = document.getElementById(PILL_ID);
   const host = document.createElement("div");
   host.id = PILL_ID;
@@ -326,28 +331,122 @@ function showPill(html: string, actions: Record<string, () => void>): void {
     // preventDefault for anchors (they carry href for the pointer cursor).
     bar.querySelector(`[data-act='${label}']`)?.addEventListener("click", (e) => {
       e.preventDefault();
-      fn();
+      // The page can reach these buttons too; only a person may press them.
+      if (e.isTrusted) fn();
     });
   }
   root.append(bar);
   if (old) old.replaceWith(host);
   else document.body.appendChild(host);
+  clearPageFooter();
 }
 
-type PillMode = "untracked" | "draft" | "applied" | "ineligible";
+/**
+ * The bar has no close button, so it must never sit on something the page
+ * pins to the bottom, like its own Apply or Next: lift it above that.
+ */
+function clearPageFooter(): void {
+  const bar = document.getElementById(PILL_ID)?.shadowRoot?.querySelector<HTMLElement>(".bar");
+  if (!bar) return;
+  const spot = bar.getBoundingClientRect();
+  const y = window.innerHeight - BAR_GAP - spot.height / 2;
+  let top = window.innerHeight;
+  for (const x of [spot.left, spot.left + spot.width / 2, spot.right]) {
+    for (const hit of document.elementsFromPoint(x, y)) {
+      if (hit.id === PILL_ID) continue;
+      const box = hit.getBoundingClientRect();
+      const pinned = /^(fixed|sticky)$/.test(getComputedStyle(hit).position);
+      // Taller than this is a dialog or the page's own frame, not a footer.
+      if (pinned && box.height < window.innerHeight / 3) top = Math.min(top, box.top);
+    }
+  }
+  bar.style.bottom = `${window.innerHeight - top + BAR_GAP}px`;
+}
+
+const FORM_ID = "jat-form";
+/** Local file, so slower than this means the page refused to frame it. */
+const FORM_WAIT_MS = 2500;
+
+const FORM_CSS = `
+  :host { all: initial; }
+  iframe {
+    position: fixed; bottom: 24px; left: 50%; translate: -50%; z-index: 2147483647;
+    width: min(460px, calc(100vw - 32px)); height: 0; max-height: calc(100vh - 48px);
+    border: 0; border-radius: 18px; color-scheme: light dark; opacity: 0;
+    transform: translateY(16px) scale(.97); transform-origin: bottom;
+    box-shadow: 0 0 0 1px rgb(127 127 127 / .22), 0 18px 60px rgb(0 0 0 / .38);
+    transition: height .22s cubic-bezier(.2, .8, .2, 1), opacity .18s, transform .3s cubic-bezier(.3, 1.3, .5, 1);
+  }
+  iframe.ready { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { iframe { transition: none; } }
+`;
+
+/**
+ * The save form, in place of the bar, over the posting it is about. The
+ * shadow root is closed: the frame's address holds the key.
+ */
+function openForm(key: string): void {
+  document.getElementById(FORM_ID)?.remove();
+  const host = document.createElement("div");
+  host.id = FORM_ID;
+  const root = host.attachShadow({ mode: "closed" });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(FORM_CSS);
+  root.adoptedStyleSheets = [sheet];
+  const frame = document.createElement("iframe");
+  frame.title = "Save this job";
+  frame.allow = "clipboard-write";
+  frame.src = `${chrome.runtime.getURL("popup.html")}?key=${key}`;
+
+  const close = (): void => {
+    window.clearTimeout(timer);
+    window.removeEventListener("message", onMessage);
+    host.remove();
+  };
+  const onMessage = (ev: MessageEvent): void => {
+    if (ev.source !== frame.contentWindow) return;
+    const msg = ev.data as FormMessage | null;
+    if (msg?.jat === "size") {
+      if (!frame.classList.contains("ready")) {
+        window.clearTimeout(timer);
+        frame.classList.add("ready");
+        frame.focus();
+        removePill();
+      }
+      frame.style.height = `${msg.height}px`;
+    } else if (msg?.jat === "close") {
+      close();
+      void showCurrentPill();
+    }
+  };
+  const timer = window.setTimeout(() => {
+    close();
+    void chrome.runtime.sendMessage({ type: "JAT_OPEN_POPUP" }).catch(() => {});
+  }, FORM_WAIT_MS);
+  window.addEventListener("message", onMessage);
+  root.append(frame);
+  document.body.append(host);
+}
+
+type PillMode = "untracked" | "draft" | "applied";
+
+/** A line that says what happened and clears itself. */
+function receipt(html: string, actions: Record<string, () => void> = {}): void {
+  showPill(html, actions);
+  armReceiptTimer();
+}
 
 function markAppliedAction(): void {
   void chrome.runtime
     .sendMessage({ type: "JAT_MARK_APPLIED", url: location.href })
     .then((r: unknown) => {
       const ok = (r as { ok?: boolean } | null)?.ok === true;
-      showPill(`<span>${ok ? "Marked applied ✓" : "Not saved yet"}</span>${CLOSE}`, {
-        x: removePill,
-      });
+      if (ok) pillMode = "applied";
+      receipt(`<span>${ok ? "Marked applied ✓" : "Not saved yet"}</span>`);
     });
 }
 
-/** "False positive" asks how far to go: one page, or the site it is on. */
+/** "Not a job" asks how far to go: one page, or the site it is on. */
 function muteChoice(): void {
   const page = entryForFalsePositive(location.href, location.hostname);
   const site = siteEntry(location.hostname);
@@ -355,11 +454,11 @@ function muteChoice(): void {
     `<span>Never ask on</span>` +
       `<button class="pick" data-act="page">This page</button>` +
       `<button class="pick" data-act="site"></button>` +
-      CLOSE,
+      `<button data-act="back">Cancel</button>`,
     {
       page: () => mute(page),
       site: () => mute(site),
-      x: () => reminderPill(pillMode),
+      back: () => reminderPill(pillMode),
     },
   );
   // textContent, never HTML: the name comes from the page's address.
@@ -375,62 +474,46 @@ function muteChoice(): void {
 function mute(entry: string | null): void {
   const where = { host: location.hostname, entry, url: location.href };
   void chrome.runtime.sendMessage({ type: "JAT_FP_REPORT", ...where }).then((r: unknown) => {
-    // A tracked posting can never be a false positive: the report is
-    // refused, and the pill says what it is instead of vanishing.
+    // A saved posting is a job: the report is refused, and the bar says
+    // what the page is instead of vanishing.
     if ((r as { ok?: boolean } | null)?.ok !== true) {
-      showPill(`<span>Already saved ✓</span>${CLOSE}`, { x: removePill });
+      receipt(`<span>Already saved ✓</span>`);
       return;
     }
-    showPill(
-      `<span>Added to the <a href="#" data-act="dash">List</a> ✓</span>` +
-        `<button data-act="undo">Undo</button>` +
-        CLOSE,
+    receipt(
+      `<span>Added to <a href="#" data-act="dash">Not job postings</a> ✓</span>` +
+        `<button data-act="undo">Undo</button>`,
       {
         dash: () => {
           void chrome.runtime.sendMessage({ type: "JAT_OPEN_DASHBOARD" }).catch(() => {});
         },
         undo: () => {
-          clearConfirmTimer();
           void chrome.runtime
             .sendMessage({ type: "JAT_FP_UNREPORT", ...where })
             .then((u: unknown) => {
               if ((u as { ok?: boolean } | null)?.ok === true) reminderPill(pillMode);
             });
         },
-        x: () => {
-          clearConfirmTimer();
-          removePill();
-        },
       },
     );
-    armConfirmTimer();
   });
 }
 
-/**
- * Tracked but not yet applied: False positive gives way to Mark applied.
- * Tracked and applied: neither — just Open and dismiss. Ruled-out
- * postings show Ineligible with a way back instead of the save reminder.
- */
+/** New: Save, or say it's not a job. Saved: open it, and mark it applied. */
 function reminderPill(mode: PillMode): void {
-  const buttons =
-    `<button class="main" data-act="open">${mode === "untracked" ? "Save" : "Open"}</button>` +
-    (mode === "draft"
-      ? `<button data-act="mark">Mark applied ✓</button>`
-      : mode === "untracked"
-        ? `<button data-act="inelig">Ineligible</button>` +
-          `<button data-act="no">False positive</button>`
-        : mode === "ineligible"
-          ? `<button data-act="undo-inelig">Undo</button>`
-          : "") +
-    CLOSE;
-  const label = mode === "ineligible" ? `<span>Ineligible ✓</span>` : "";
-  showPill(label + buttons, {
-    // The background routes Open (tracked folder vs popup form) because
-    // content scripts can open neither directly. The posting rides along:
-    // the popup cannot always read the tab itself, so the pill hands over
-    // the exact text its verdict used. The pill stays up — only False
-    // positive and ✕ dismiss it.
+  const buttons = {
+    untracked:
+      `<button class="main" data-act="open">Save</button>` +
+      `<button data-act="no">Not a job</button>`,
+    draft:
+      `<button class="main" data-act="open">Open</button>` +
+      `<button data-act="mark">Mark applied</button>`,
+    applied: `<span>Applied ✓</span><button class="pick" data-act="open">Open</button>`,
+  };
+  showPill(buttons[mode], {
+    // The background decides what Open does (saved folder or form). The
+    // posting rides along: the form cannot read the page itself, so the bar
+    // hands over the exact text its verdict used.
     open: () => {
       const posting = currentPosting();
       void chrome.runtime
@@ -442,71 +525,26 @@ function reminderPill(mode: PillMode): void {
             description: posting.description,
             company: posting.company,
             names: posting.names,
+            country: posting.country,
           },
+        })
+        .then((r: unknown) => {
+          const { via, key } = (r ?? {}) as { via?: string; key?: string };
+          if (via === "form" && key) openForm(key);
         })
         .catch(() => {});
     },
     mark: markAppliedAction,
     no: muteChoice,
-    inelig: () => {
-      void chrome.runtime
-        .sendMessage({ type: "JAT_INELIGIBLE_MARK", url: location.href })
-        .then((r: unknown) => {
-          // A tracked posting can never be ineligible: the mark is
-          // refused, and the pill says what it is instead of vanishing.
-          if ((r as { ok?: boolean } | null)?.ok === true) {
-            pillMode = "ineligible";
-            showPill(
-              `<span>Marked ineligible ✓</span>` + `<button data-act="undo">Undo</button>` + CLOSE,
-              {
-                undo: () => {
-                  clearConfirmTimer();
-                  void chrome.runtime
-                    .sendMessage({ type: "JAT_INELIGIBLE_UNMARK", url: location.href })
-                    .then((u: unknown) => {
-                      if ((u as { ok?: boolean } | null)?.ok === true) {
-                        pillMode = "untracked";
-                        reminderPill(pillMode);
-                      }
-                    });
-                },
-                x: () => {
-                  clearConfirmTimer();
-                  removePill();
-                },
-              },
-            );
-            armConfirmTimer();
-          } else {
-            showPill(`<span>Already saved ✓</span>${CLOSE}`, {
-              x: removePill,
-            });
-          }
-        });
-    },
-    "undo-inelig": () => {
-      void chrome.runtime
-        .sendMessage({ type: "JAT_INELIGIBLE_UNMARK", url: location.href })
-        .then((u: unknown) => {
-          if ((u as { ok?: boolean } | null)?.ok === true) {
-            pillMode = "untracked";
-            reminderPill(pillMode);
-          }
-        });
-    },
-    x: removePill,
   });
 }
 
 function appliedPill(): void {
   showPill(
-    `<span>Just applied?</span>` +
-      `<button class="main" data-act="yes">Mark applied ✓</button>` +
-      CLOSE,
-    {
-      yes: markAppliedAction,
-      x: removePill,
-    },
+    `<span>Did you apply?</span>` +
+      `<button class="main" data-act="yes">Mark applied</button>` +
+      `<button data-act="later">Not yet</button>`,
+    { yes: markAppliedAction, later: () => reminderPill(pillMode) },
   );
 }
 
@@ -536,8 +574,8 @@ function watchApplyClicks(): void {
       const label = (hit?.textContent ?? (hit as HTMLInputElement | null)?.value ?? "").trim();
       if (!(hit && label.length > 0 && label.length < 60 && APPLY_TEXT.test(label))) return;
       // Only ask when there's something to mark. On an untracked page
-      // "Mark applied" would just refuse — and the swap would bury the
-      // False positive button on a page the user never saved.
+      // "Mark applied" would just refuse — and the swap would bury
+      // "Not a job" on a page the user never saved.
       void chrome.runtime
         .sendMessage({ type: "JAT_PILL_STATE", url: location.href })
         .then((s: unknown) => {
@@ -577,26 +615,51 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 /** Last rendered reminder variant, so Undo can put it back. */
 let pillMode: PillMode = "untracked";
 
-/**
- * Confirm-toast auto-dismiss. The toast is a receipt, not a workspace: it
- * clears itself after a few seconds, long enough to hit Undo. Any manual
- * dismissal clears the timer first so it can't remove a later pill.
- */
-const CONFIRM_MS = 5000;
-let confirmTimer: number | undefined;
+/** Long enough to read a receipt and hit its Undo. */
+const RECEIPT_MS = 5000;
+let receiptTimer: number | undefined;
 
-function clearConfirmTimer(): void {
-  window.clearTimeout(confirmTimer);
-  confirmTimer = undefined;
+function clearReceiptTimer(): void {
+  window.clearTimeout(receiptTimer);
+  receiptTimer = undefined;
 }
 
-function armConfirmTimer(): void {
-  clearConfirmTimer();
-  confirmTimer = window.setTimeout(removePill, CONFIRM_MS);
+function armReceiptTimer(): void {
+  receiptTimer = window.setTimeout(removePill, RECEIPT_MS);
   const line = document.createElement("div");
   line.className = "timer";
-  line.style.animationDuration = `${CONFIRM_MS}ms`;
+  line.style.animationDuration = `${RECEIPT_MS}ms`;
   document.getElementById(PILL_ID)?.shadowRoot?.querySelector(".bar")?.append(line);
+}
+
+/**
+ * Ask the background what this page is by now.
+ *
+ * @returns true when the extension is about to reload itself
+ */
+async function refreshPillMode(arriving: boolean): Promise<boolean> {
+  try {
+    const s = (await chrome.runtime.sendMessage({
+      type: "JAT_PILL_STATE",
+      url: location.href,
+      arriving,
+    })) as {
+      tracked?: boolean;
+      applied?: boolean;
+      reloading?: boolean;
+    } | null;
+    if (s?.reloading) return true;
+    pillMode = s?.tracked ? (s.applied ? "applied" : "draft") : "untracked";
+  } catch {
+    // background unreachable (tests, restricted pages) — keep what we know
+  }
+  return false;
+}
+
+/** The bar again after the form, which may have saved the job. */
+async function showCurrentPill(): Promise<void> {
+  await refreshPillMode(false);
+  reminderPill(pillMode);
 }
 
 void (async () => {
@@ -618,27 +681,11 @@ void (async () => {
     description: posting.description,
   });
   if (verdict.isPosting) {
-    try {
-      const s = (await chrome.runtime.sendMessage({
-        type: "JAT_PILL_STATE",
-        url: location.href,
-        arriving: true,
-      })) as {
-        tracked?: boolean;
-        applied?: boolean;
-        ineligible?: boolean;
-        reloading?: boolean;
-      } | null;
-      if (s?.reloading) {
-        // The extension is swapping in a newer build, which cuts this script
-        // off. The page has only just loaded, so refresh it to get the new one.
-        window.setTimeout(() => location.reload(), 1000);
-        return;
-      }
-      if (s?.tracked) pillMode = s.applied ? "applied" : "draft";
-      else if (s?.ineligible) pillMode = "ineligible";
-    } catch {
-      // background unreachable (tests, restricted pages) — plain pill
+    if (await refreshPillMode(true)) {
+      // The extension is swapping in a newer build, which cuts this script
+      // off. The page has only just loaded, so refresh it to get the new one.
+      window.setTimeout(() => location.reload(), 1000);
+      return;
     }
     reminderPill(pillMode);
     try {
@@ -648,4 +695,7 @@ void (async () => {
     }
   }
   watchApplyClicks();
+  // Pages pin and unpin their footers as they scroll and load.
+  document.addEventListener("scrollend", clearPageFooter, { passive: true });
+  window.addEventListener("resize", clearPageFooter);
 })();

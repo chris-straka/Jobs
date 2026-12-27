@@ -1,11 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  appFolder,
-  canonicalPostingUrl,
-  guessCompany,
-  hostFromUrlOrHost,
-  normalizeIneligibleUrls,
-} from "./urls.js";
+import { appFolder, canonicalPostingUrl, guessCompany, hostFromUrlOrHost } from "./urls.js";
 
 describe("guessCompany", () => {
   it("reads the company from ATS paths", () => {
@@ -62,25 +56,6 @@ describe("appFolder", () => {
     expect(appFolder("2026-09-09", "Acme Corp", "Backend Engineer")).toBe(
       "2026-09-09_acme-corp_backend-engineer",
     );
-  });
-});
-
-describe("normalizeIneligibleUrls", () => {
-  it("canonicalizes, dedupes, and sorts; one posting is one entry", () => {
-    expect(
-      normalizeIneligibleUrls([
-        "https://www.example.com/jobs/1/?utm_source=x#apply",
-        "https://example.com/jobs/1",
-        "https://example.com/jobs/2",
-      ]),
-    ).toEqual(["https://example.com/jobs/1", "https://example.com/jobs/2"]);
-  });
-
-  it("drops non-urls and non-http schemes", () => {
-    expect(
-      normalizeIneligibleUrls(["not a url", "ftp://example.com/x", "", 42, "https://ok.com/a/"]),
-    ).toEqual(["https://ok.com/a"]);
-    expect(normalizeIneligibleUrls("nope")).toEqual([]);
   });
 });
 

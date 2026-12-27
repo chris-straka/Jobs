@@ -57,6 +57,15 @@
           sans-serif;
       }
 
+      /* On the page: as wide as its frame, and nothing but the job. */
+      .framed body {
+        width: auto;
+        padding: 20px;
+      }
+      .framed:has(#health.online) :is(footer, #host-hint, #copy-row) {
+        display: none;
+      }
+
       /* Each block settles in just after the one above it. */
       @keyframes rise {
         from {
@@ -188,6 +197,24 @@
       }
       #company {
         color: var(--muted);
+        field-sizing: content;
+        width: auto;
+        min-width: 90px;
+        max-width: 100%;
+      }
+      /* The company and its flag: one line, each half edits its own fact. */
+      #employer {
+        display: flex;
+        align-items: center;
+      }
+      #country {
+        flex: none;
+        width: auto;
+        padding: 0 5px;
+        font-size: 17px;
+        line-height: 1.4;
+        background: none;
+        border-radius: 7px;
       }
       #role:hover,
       #company:hover {
@@ -205,9 +232,15 @@
 
       /* One click per choice; the thumb slides to it. */
       #choices {
-        display: flex;
-        gap: 10px;
-        margin-top: 14px;
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        align-items: center;
+        gap: 8px 14px;
+        margin-top: 16px;
+      }
+      #choices > span {
+        font-size: 12px;
+        color: var(--muted);
       }
       .seg {
         --n: 2;
@@ -215,7 +248,6 @@
         position: relative;
         display: grid;
         grid-template-columns: repeat(var(--n), 1fr);
-        flex: var(--n);
         padding: 3px;
         background: var(--panel);
         border-radius: 10px;
@@ -228,6 +260,10 @@
       }
       .seg:has(label:nth-child(3) :checked) {
         --i: 2;
+      }
+      /* Nothing picked, nothing raised. */
+      .seg:not(:has(:checked))::before {
+        opacity: 0;
       }
       .seg::before {
         content: "";
@@ -266,14 +302,38 @@
       }
 
       #posting {
-        position: relative;
-        margin-top: 10px;
+        margin-top: 12px;
+      }
+      #posting summary {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 0;
+        font-size: 12px;
+        color: var(--muted);
+        list-style: none;
+        cursor: pointer;
+      }
+      #posting summary:hover {
+        color: var(--fg);
+      }
+      #posting summary svg {
+        width: 12px;
+        height: 12px;
+        transition: transform 0.2s var(--ease);
+      }
+      #posting[open] summary svg {
+        transform: rotate(90deg);
+      }
+      #count {
+        margin-left: auto;
       }
       #description {
         display: block;
         width: 100%;
         height: 168px;
-        padding: 10px 12px 24px;
+        margin-top: 4px;
+        padding: 10px 12px;
         font: inherit;
         font-size: 12.5px;
         line-height: 1.5;
@@ -290,29 +350,18 @@
       #description:focus {
         box-shadow: 0 0 0 2px var(--accent);
       }
-      /* Text fades out under the count instead of running into it. */
-      #count {
-        position: absolute;
-        inset: auto 14px 0 1px;
-        padding: 22px 6px 6px 0;
-        text-align: right;
-        font-size: 11px;
-        color: var(--muted);
-        background: linear-gradient(transparent, var(--panel) 65%);
-        border-radius: 0 0 0 12px;
-        pointer-events: none;
-      }
-      #count:empty {
-        display: none;
-      }
 
       .btn-row {
         display: flex;
         gap: 8px;
         margin-top: 12px;
       }
-      #check-eligibility {
+      #close {
         width: auto;
+      }
+      #empty-state #close {
+        width: 100%;
+        margin-top: 8px;
       }
       /* Nothing to mark until it's saved; the result shows it. */
       #save-row #mark-applied {
@@ -325,7 +374,7 @@
         opacity: 0.45;
       }
       .saving #save,
-      .saving #check-eligibility {
+      .saving #close {
         display: none;
       }
 
@@ -336,36 +385,6 @@
         background: color-mix(in srgb, var(--accent) 14%, var(--bg));
         border-radius: 10px;
       }
-      #elig-result {
-        --tone: var(--muted);
-        margin: 10px 0 0;
-        padding: 10px 12px;
-        font-size: 12px;
-        background: color-mix(in srgb, var(--tone) 12%, var(--bg));
-        border-radius: 10px;
-        animation: pop 0.24s var(--spring);
-      }
-      #elig-result[data-verdict="eligible"] {
-        --tone: var(--good);
-      }
-      #elig-result[data-verdict="ineligible"] {
-        --tone: var(--bad);
-      }
-      #elig-result[data-verdict="uncertain"] {
-        --tone: var(--warn);
-      }
-      #elig-result b {
-        font-size: 13px;
-        color: var(--tone);
-      }
-      #elig-result ul {
-        margin: 4px 0 0;
-        padding-left: 16px;
-      }
-      #mark-ineligible {
-        margin-top: 8px;
-      }
-
       #progress {
         height: 4px;
         margin-top: 14px;
@@ -579,10 +598,6 @@
         color: var(--muted);
         background: transparent;
       }
-      /* A dot while all is well; the words come out on hover or trouble. */
-      #health {
-        gap: 0;
-      }
       #health:disabled {
         opacity: 1;
       }
@@ -611,18 +626,6 @@
       }
       #health .swap {
         display: grid;
-        max-width: 140px;
-        padding-left: 7px;
-        overflow: hidden;
-        transition:
-          max-width 0.25s var(--ease),
-          padding 0.25s var(--ease),
-          opacity 0.2s ease;
-      }
-      #health.online:not(:hover, :focus-visible) .swap {
-        max-width: 0;
-        padding-left: 0;
-        opacity: 0;
       }
       #health .swap > * {
         grid-area: 1 / 1;
@@ -696,38 +699,39 @@
               aria-label="Role"
               spellcheck="false"
             ></textarea>
-            <input id="company" placeholder="Company" aria-label="Company" spellcheck="false" />
+            <div id="employer">
+              <input id="company" placeholder="Company" aria-label="Company" spellcheck="false" />
+              <button id="country" type="button" hidden></button>
+            </div>
           </div>
         </div>
         <div id="choices">
-          <div id="region" class="seg" role="radiogroup" aria-label="Region">
-            <label><input type="radio" name="region" value="ca" checked />CA</label>
-            <label><input type="radio" name="region" value="us" />US</label>
-            <label><input type="radio" name="region" value="uk" />UK</label>
+          <span id="region-label" hidden>Country</span>
+          <div id="region" class="seg" role="radiogroup" aria-labelledby="region-label" hidden>
+            <label><input type="radio" name="region" value="ca" />🇨🇦 Canada</label>
+            <label><input type="radio" name="region" value="us" />🇺🇸 US</label>
+            <label><input type="radio" name="region" value="uk" />🇬🇧 UK</label>
           </div>
-          <div id="track" class="seg" role="radiogroup" aria-label="Track">
-            <label><input type="radio" name="track" value="swe" checked />SWE</label>
-            <label><input type="radio" name="track" value="csa" />CSA</label>
+          <span id="track-label">Resume</span>
+          <div id="track" class="seg" role="radiogroup" aria-labelledby="track-label">
+            <label><input type="radio" name="track" value="swe" checked />Software engineer</label>
+            <label><input type="radio" name="track" value="csa" />Systems analyst</label>
           </div>
         </div>
-        <div id="posting">
-          <textarea
-            id="description"
-            placeholder="Posting"
-            aria-label="Posting"
-            spellcheck="false"
-          ></textarea>
-          <span id="count"></span>
-        </div>
+        <details id="posting">
+          <summary>
+            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg>Posting text
+            <span id="count"></span>
+          </summary>
+          <textarea id="description" aria-label="Posting text" spellcheck="false"></textarea>
+        </details>
       </div>
       <div class="btn-row" id="save-row">
-        <button id="save" class="primary" type="button">Save &amp; tailor</button>
-        <button id="check-eligibility" type="button">Am I eligible?</button>
+        <button id="save" class="primary" type="button">Save and tailor resume</button>
         <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
-        <button id="cancel-save" type="button" hidden>Cancel</button>
+        <button id="cancel-save" type="button" hidden>Stop saving</button>
+        <button id="close" type="button" hidden>Cancel</button>
       </div>
-      <div id="elig-result" hidden></div>
-      <button id="mark-ineligible" type="button" hidden>Mark ineligible</button>
     </div>
     <div id="result" hidden>
       <div id="tick" aria-hidden="true">
@@ -772,9 +776,7 @@
           ><span id="health-text">Checking server…</span><span id="health-action"></span
         ></span>
       </button>
-      <button id="open-dashboard" type="button" title="Muted sites and ineligible postings">
-        Manage
-      </button>
+      <button id="open-dashboard" type="button">Not job postings</button>
     </footer>
     <div id="toast" hidden></div>
     <script src="dist/popup.js"></script>

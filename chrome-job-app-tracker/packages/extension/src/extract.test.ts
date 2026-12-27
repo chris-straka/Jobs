@@ -4,6 +4,7 @@ import {
   cleanText,
   detectTrack,
   companyFromPage,
+  countryFromPage,
   dropJunkLines,
   entryForFalsePositive,
   guessRegion,
@@ -357,6 +358,20 @@ describe("guessRegion", () => {
     expect(guessRegion("https://acme.com/j", "London office, hybrid")).toBe("uk");
   });
 
+  it("reads state, province and currency short forms", () => {
+    const url = "https://acme.com/j";
+    expect(guessRegion(url, "Office in San Jose, CA")).toBe("us");
+    expect(guessRegion(url, "Moose Jaw, SK, CA")).toBe("ca");
+    expect(guessRegion(url, "London, Ontario")).toBe("ca");
+    expect(guessRegion(url, "Pays £30,000 a year")).toBe("uk");
+    expect(guessRegion(url, "Join us in the office")).toBe("");
+  });
+
+  it("uses a job board's country site only when the text is silent", () => {
+    expect(guessRegion("https://uk.indeed.com/viewjob", "remote")).toBe("uk");
+    expect(guessRegion("https://ca.linkedin.com/jobs/view/1", "Austin, Texas")).toBe("us");
+  });
+
   it("abstains on ties and silence", () => {
     expect(guessRegion("https://acme.com/j", "remote-first, work anywhere")).toBe("");
     expect(guessRegion("https://acme.com/j", "Toronto or London")).toBe("");
@@ -394,6 +409,25 @@ describe("companyFromPage", () => {
     expect(companyFromPage([], title, "https://www.linkedin.com/jobs/view/1")).toBe("Acme");
     expect(companyFromPage([], title, "https://www.linkedin.com/feed/")).toBe("");
     expect(companyFromPage([], title, url)).toBe("");
+  });
+});
+
+describe("countryFromPage", () => {
+  const job = (extra: object): string[] => [JSON.stringify({ "@type": "JobPosting", ...extra })];
+  const at = (addressCountry: unknown): object => ({ address: { addressCountry } });
+
+  it("reads the job's address, however the country is written", () => {
+    expect(countryFromPage(job({ jobLocation: at("CA") }))).toBe("ca");
+    expect(countryFromPage(job({ jobLocation: [at({ name: "United States" })] }))).toBe("us");
+    expect(countryFromPage(job({ jobLocation: [at("GB"), at("United Kingdom")] }))).toBe("uk");
+    const remote = { applicantLocationRequirements: { "@type": "Country", name: "Canada" } };
+    expect(countryFromPage(job(remote))).toBe("ca");
+  });
+
+  it("leaves several countries, others and none to the text", () => {
+    expect(countryFromPage(job({ jobLocation: [at("CA"), at("US")] }))).toBe("");
+    expect(countryFromPage(job({ jobLocation: at("Germany") }))).toBe("");
+    expect(countryFromPage(job({}))).toBe("");
   });
 });
 

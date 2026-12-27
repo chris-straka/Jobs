@@ -38,7 +38,7 @@ export interface ApplicantFacts {
 }
 
 /**
- * Tolerant applicant facts for the eligibility screen: the region's
+ * Tolerant applicant facts for the draft: the region's
  * work-auth line, degree lines, and hard truths. Missing files or bad
  * shapes mean fewer facts, never a crash.
  */

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { appendFile, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { JD, mkFixtureRepo, pkgDir, startCaptureServer, startStatic } from "./helpers.js";
@@ -128,7 +128,17 @@ test("popup save creates an application through the real server", async ({ page,
     await page.goto(`${site.url}/popup.html`);
     await page.locator("#company").fill("Acme");
     await page.locator("#role").fill("Backend Engineer");
+    // The text is on the page behind the form, so it starts folded away.
+    await expect(page.locator("#description")).toBeHidden();
+    await page.locator("#posting summary").click();
+    // The country comes from the text; only when that is silent does it ask.
+    await page.locator("#description").fill("Backend engineer, remote.");
+    await expect(page.locator("#region")).toBeVisible();
+    await page.locator("#save").click();
+    await expect(page.locator("#status")).toContainText("Pick the country");
     await page.locator("#description").fill(JD);
+    await expect(page.locator("#region")).toBeHidden();
+    await expect(page.locator("#country")).toHaveText("🇨🇦");
 
     // No server field; track is a dropdown defaulting to the detected track.
     await expect(page.locator("#server")).toHaveCount(0);
@@ -172,7 +182,7 @@ test("popup save creates an application through the real server", async ({ page,
     expect(csv).toContain('"draft"');
 
     // Mark applied resolves this tab's URL and moves csv + job.md together.
-    await expect(page.locator("#health")).toContainText("Server Online");
+    await expect(page.locator("#health")).toContainText("Server on");
     await page.locator("#mark-applied").click();
     await expect(page.locator("#mark-applied")).toContainText(/Marked applied/, { timeout: 15000 });
     const csv2 = await readFile(path.join(dir, "applications.csv"), "utf8");
@@ -188,7 +198,7 @@ test("popup save creates an application through the real server", async ({ page,
     // ...start cmd once offline.
     capture.stop();
     await page.reload();
-    await expect(page.locator("#health")).toContainText("Server Offline");
+    await expect(page.locator("#health")).toContainText("Server off");
     await page.locator("#copy-srv").click();
     await expect(page.locator("#toast")).toContainText("Copied:");
     const startCmd = await page.evaluate(() => navigator.clipboard.readText());
@@ -377,171 +387,6 @@ test("pill-open handoff prefills from stash when the tab URL is hidden", async (
     site.close();
     capture.stop();
     await cleanup();
-  }
-});
-
-interface CannedVerdict {
-  disabled: boolean;
-  verdict: string;
-  reasons: string[];
-  raw: null;
-}
-
-/** Popup with a stashed posting and a canned /api/eligibility answer. */
-async function bootEligibilityCheck(
-  page: Page,
-  siteUrl: string,
-  canned: CannedVerdict,
-): Promise<string> {
-  const jobUrl = `${siteUrl}/e2e/fixture-job.html`;
-  await page.addInitScript(
-    ({
-      stash,
-      cannedRes,
-    }: {
-      stash: { url: string; title: string; description: string; at: number };
-      cannedRes: CannedVerdict;
-    }) => {
-      const store: Record<string, unknown> = { server: "http://127.0.0.1:9" };
-      const sessionStore: Record<string, unknown> = { pendingPosting: stash };
-      const runtimeMessages: unknown[] = [];
-      const fakeChrome = {
-        storage: {
-          local: {
-            get: (keys: string[]): Promise<Record<string, unknown>> =>
-              Promise.resolve(Object.fromEntries(keys.map((k) => [k, store[k]]))),
-            set: (obj: Record<string, unknown>): Promise<void> => {
-              Object.assign(store, obj);
-              return Promise.resolve();
-            },
-          },
-          session: {
-            get: (keys: string[]): Promise<Record<string, unknown>> =>
-              Promise.resolve(Object.fromEntries(keys.map((k) => [k, sessionStore[k]]))),
-            set: (): Promise<void> => Promise.resolve(),
-            remove: (keys: string[]): Promise<void> => {
-              for (const k of keys) delete sessionStore[k];
-              return Promise.resolve();
-            },
-          },
-        },
-        tabs: {
-          // No url: programmatic openPopup grants no activeTab.
-          query: (): Promise<{ id: number }[]> => Promise.resolve([{ id: 7 }]),
-        },
-        runtime: {
-          sendNativeMessage: (): Promise<unknown> => Promise.reject(new Error("no such host")),
-          sendMessage: (msg: unknown): Promise<unknown> => {
-            runtimeMessages.push(msg);
-            return Promise.resolve({ ok: true });
-          },
-        },
-      };
-      const w = window as unknown as {
-        chrome?: unknown;
-        fetch?: unknown;
-        __jatRuntimeMessages?: unknown[];
-      };
-      w.chrome = fakeChrome;
-      w.__jatRuntimeMessages = runtimeMessages;
-      w.fetch = async (
-        url: unknown,
-        init?: { method?: string; body?: string },
-      ): Promise<unknown> => {
-        if (String(url).includes("/api/eligibility")) {
-          const sent = JSON.parse(String(init?.body ?? "{}")) as { description?: unknown };
-          if (typeof sent.description !== "string" || !sent.description) {
-            throw new Error("eligibility check needs the posting text");
-          }
-          return { ok: true, json: async () => cannedRes };
-        }
-        throw new Error("offline");
-      };
-    },
-    {
-      stash: {
-        url: jobUrl,
-        title: "Graduate Software Engineer",
-        description: JD,
-        at: Date.now(),
-      },
-      cannedRes: canned,
-    },
-  );
-
-  await page.goto(`${siteUrl}/popup.html`);
-  await expect(page.locator("#capture-form")).toBeVisible();
-  await expect(page.locator("#role")).toHaveValue("Graduate Software Engineer");
-  await page.locator("#check-eligibility").click();
-  return jobUrl;
-}
-
-/** What the popup told the background, minus the routine "server up?" asks. */
-async function runtimeMessages(page: Page): Promise<unknown[]> {
-  const all = await page.evaluate(
-    () =>
-      (window as unknown as { __jatRuntimeMessages?: { type?: string }[] }).__jatRuntimeMessages ??
-      [],
-  );
-  return all.filter((m) => m.type !== "JAT_ENSURE_SERVER");
-}
-
-test("eligibility check shows ineligible and offers the rule-out", async ({ page }) => {
-  const site = await startStatic(pkgDir);
-  try {
-    const jobUrl = await bootEligibilityCheck(page, site.url, {
-      disabled: false,
-      verdict: "ineligible",
-      reasons: ["Graduation window Dec 2026–Jun 2027 vs your Aug 2026 graduation"],
-      raw: null,
-    });
-    await expect(page.locator("#elig-result")).toContainText("Ineligible");
-    await expect(page.locator("#elig-result")).toContainText("Aug 2026 graduation");
-    await expect(page.locator("#mark-ineligible")).toBeVisible();
-
-    await page.locator("#mark-ineligible").click();
-    await expect(page.locator("#toast")).toContainText("Marked ineligible");
-    expect(await runtimeMessages(page)).toEqual([{ type: "JAT_INELIGIBLE_MARK", url: jobUrl }]);
-  } finally {
-    site.close();
-  }
-});
-
-test("eligibility check shows eligible with no rule-out button", async ({ page }) => {
-  const site = await startStatic(pkgDir);
-  try {
-    await bootEligibilityCheck(page, site.url, {
-      disabled: false,
-      verdict: "eligible",
-      reasons: [],
-      raw: null,
-    });
-    await expect(page.locator("#elig-result")).toContainText("Eligible ✓");
-    await expect(page.locator("#mark-ineligible")).toBeHidden();
-    expect(await runtimeMessages(page)).toEqual([]);
-  } finally {
-    site.close();
-  }
-});
-
-test("eligibility check shows uncertain with the rule-out still offered", async ({ page }) => {
-  const site = await startStatic(pkgDir);
-  try {
-    const jobUrl = await bootEligibilityCheck(page, site.url, {
-      disabled: false,
-      verdict: "uncertain",
-      reasons: ["No visa mention — ask the recruiter about YMS acceptance"],
-      raw: null,
-    });
-    await expect(page.locator("#elig-result")).toContainText("Uncertain");
-    await expect(page.locator("#elig-result")).toContainText("ask the recruiter");
-    await expect(page.locator("#mark-ineligible")).toBeVisible();
-
-    await page.locator("#mark-ineligible").click();
-    await expect(page.locator("#toast")).toContainText("Marked ineligible");
-    expect(await runtimeMessages(page)).toEqual([{ type: "JAT_INELIGIBLE_MARK", url: jobUrl }]);
-  } finally {
-    site.close();
   }
 });
 
@@ -1135,6 +980,65 @@ test("a failed model run names its reason instead of hand tailoring", async ({ p
     await expect(page.locator("#draft-line")).toContainText("Tailoring failed — model timed out");
     await expect(page.locator("#draft-line")).not.toContainText("by hand");
     await expect(page.locator("#notes-line")).toBeHidden();
+  } finally {
+    site.close();
+  }
+});
+
+test("the form loads inside a page only with its one-time key", async ({ page }) => {
+  const site = await startStatic(pkgDir);
+  try {
+    const url = `${site.url}/e2e/fixture-job.html`;
+    await page.addInitScript(
+      ({ stash }) => {
+        const session: Record<string, unknown> = { formKey: "right", pendingPosting: stash };
+        const pick = (from: Record<string, unknown>, keys: string[]): Promise<unknown> =>
+          Promise.resolve(Object.fromEntries(keys.map((k) => [k, from[k]])));
+        (window as unknown as { chrome?: unknown }).chrome = {
+          storage: {
+            local: {
+              get: (keys: string[]) => pick({ server: "http://127.0.0.1:9" }, keys),
+              set: () => Promise.resolve(),
+            },
+            session: {
+              get: (keys: string[]) => pick(session, keys),
+              remove: () => Promise.resolve(),
+            },
+          },
+          tabs: { query: () => Promise.resolve([{ id: 7 }]) },
+          runtime: { sendMessage: () => Promise.resolve({ ok: true }) },
+        };
+        if (window.parent === window) {
+          const seen: unknown[] = [];
+          window.addEventListener("message", (ev) => seen.push(ev.data));
+          (window as unknown as { __jatSeen?: unknown }).__jatSeen = seen;
+        }
+      },
+      { stash: { url, title: "Backend Engineer", description: JD, at: Date.now() } },
+    );
+    const open = async (key: string): Promise<void> => {
+      await page.goto(url);
+      await page.evaluate((src) => {
+        const frame = document.createElement("iframe");
+        frame.id = "form";
+        frame.src = src;
+        document.body.replaceChildren(frame);
+      }, `${site.url}/popup.html?key=${key}`);
+    };
+    const seen = (): Promise<{ jat?: string }[]> =>
+      page.evaluate(() => (window as unknown as { __jatSeen: { jat?: string }[] }).__jatSeen);
+    const form = page.frameLocator("#form");
+
+    await open("wrong");
+    await expect(form.locator("body")).toBeEmpty();
+    expect(await seen()).toEqual([]);
+
+    await open("right");
+    await expect(form.locator("#role")).toHaveValue("Backend Engineer");
+    await expect(form.locator("#close")).toHaveText("Cancel");
+    await expect.poll(async () => (await seen()).some((m) => m.jat === "size")).toBe(true);
+    await form.locator("#close").click();
+    await expect.poll(async () => (await seen()).some((m) => m.jat === "close")).toBe(true);
   } finally {
     site.close();
   }

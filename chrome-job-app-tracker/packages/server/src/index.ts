@@ -6,7 +6,6 @@ import {
   CancelResponse,
   CaptureRequest,
   CaptureResponse,
-  EligibilityRequest,
   HealthResponse,
   OpenRequest,
   OpenResponse,
@@ -28,9 +27,7 @@ import {
   loadLibrary,
   loadSkills,
   openApplicationFolder,
-  parseIneligible,
   readApplicationStatus,
-  readIneligible,
   parseFalsePositives,
   pushShare,
   readFalsePositives,
@@ -38,9 +35,7 @@ import {
   removeApplication,
   setApplicationStatus,
   writeFalsePositives,
-  writeIneligible,
 } from "@jat/core";
-import { checkEligibility } from "./eligibility.js";
 import type { BulletRef, ModelSuggestion } from "@jat/shared";
 import { autoDraftEnabled, buildResumeTyp, dropOneBullet, TIGHT_KNOBS } from "./draft.js";
 import { suggest } from "./model.js";
@@ -287,63 +282,6 @@ export function startServer(
           return;
         }
         json(res, 200, readFalsePositives(root));
-        return;
-      }
-      if (req.method === "GET" && req.url === "/api/ineligible") {
-        json(res, 200, readIneligible(root));
-        return;
-      }
-      if (req.method === "POST" && req.url === "/api/eligibility") {
-        let body: unknown;
-        try {
-          body = JSON.parse(await readBody(req));
-        } catch {
-          json(res, 400, { error: "invalid JSON body" });
-          return;
-        }
-        const parsed = EligibilityRequest.safeParse(body);
-        if (!parsed.success) {
-          json(res, 400, { error: "invalid eligibility request" });
-          return;
-        }
-        try {
-          json(
-            res,
-            200,
-            await checkEligibility(
-              {
-                title: parsed.data.title,
-                description: parsed.data.description,
-                region: parsed.data.region,
-              },
-              loadApplicantFacts(root, parsed.data.region),
-            ),
-          );
-        } catch (err) {
-          json(res, 500, { error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
-      if (req.method === "POST" && req.url === "/api/ineligible") {
-        let body: unknown;
-        try {
-          body = JSON.parse(await readBody(req));
-        } catch {
-          json(res, 400, { error: "invalid JSON body" });
-          return;
-        }
-        const parsed = parseIneligible(body);
-        if (!parsed) {
-          json(res, 400, { error: "invalid ineligible list" });
-          return;
-        }
-        try {
-          writeIneligible(root, parsed);
-        } catch (err) {
-          json(res, 500, { error: err instanceof Error ? err.message : String(err) });
-          return;
-        }
-        json(res, 200, readIneligible(root));
         return;
       }
       if (req.method === "GET" && req.url?.startsWith("/api/progress")) {

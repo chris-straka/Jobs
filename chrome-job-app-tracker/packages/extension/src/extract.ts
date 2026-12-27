@@ -229,38 +229,52 @@ export function detectTrack(title: string, description: string): "swe" | "csa" {
   return /analyst/i.test(`${title} ${description}`) ? "csa" : "swe";
 }
 
-const REGION_SIGNALS: { region: "us" | "ca" | "uk"; patterns: RegExp[] }[] = [
+export type RegionCode = "us" | "ca" | "uk";
+
+const PROVINCE = "AB|BC|MB|NB|NL|NS|ON|PE|QC|SK";
+/** Without IN, OR, ME, HI, OK and OH, which are also words in capitals. */
+const STATE =
+  "AL|AK|AZ|AR|CO|CT|DE|DC|FL|GA|ID|IL|IA|KS|KY|LA|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY";
+
+const REGION_SIGNALS: { region: RegionCode; patterns: RegExp[] }[] = [
   {
     region: "ca",
     patterns: [
       /canada|canadian/i,
-      /\btoronto\b|\bvancouver\b|\bcalgary\b|\bedmonton\b|\bottawa\b|\bmontreal\b|\bwinnipeg\b|\bhalifax\b/i,
-      /\bontario\b|\bquebec\b|\balberta\b|british columbia|\bmanitoba\b|\bsaskatchewan\b|nova scotia|new brunswick/i,
+      /\btoronto\b|\bvancouver\b|\bcalgary\b|\bedmonton\b|\bottawa\b|\bmontr[eé]al\b|\bwinnipeg\b|\bhalifax\b|\bmississauga\b|\bsaskatoon\b/i,
+      /\bontario\b|\bqu[eé]bec\b|\balberta\b|british columbia|\bmanitoba\b|\bsaskatchewan\b|nova scotia|new brunswick/i,
+      new RegExp(`, ?(?:${PROVINCE})\\b`),
+      /\bCAD\b/,
     ],
   },
   {
     region: "us",
     patterns: [
-      /united states|\bu\.?s\.?a\.?\b/i,
+      /united states|\bu\.?s\.?a\.?\b|\bU\.S\.|\b(?:in|the|within|across) US\b/i,
       /\bcalifornia\b|\btexas\b|\bflorida\b|\billinois\b|\bcolorado\b|\bmassachusetts\b/i,
-      /\bnew york\b|\bseattle\b|\baustin\b|\bboston\b|\bchicago\b|\bdenver\b|\batlanta\b/i,
+      /\bnew york\b|\bseattle\b|\baustin\b|\bboston\b|\bchicago\b|\bdenver\b|\batlanta\b|san francisco|los angeles/i,
+      // ", CA" is California, unless it ends "Calgary, AB, CA".
+      new RegExp(`, ?(?:${STATE})\\b|(?<!, ?(?:${PROVINCE})), ?CA\\b`),
+      /\bUSD\b/,
     ],
   },
   {
     region: "uk",
     patterns: [
       /united kingdom|\bbritain\b|\bengland\b|\bscotland\b|\bwales\b/i,
-      /\blondon\b|\bmanchester\b|\bedinburgh\b|\bbirmingham\b|\bleeds\b|\bglasgow\b/i,
+      /\blondon\b(?!, ?on)|\bmanchester\b|\bedinburgh\b|\bbirmingham\b|\bleeds\b|\bglasgow\b|\bbristol\b|\bbelfast\b|\bcardiff\b/i,
+      /\bUK\b|\bU\.K\./,
+      /£|\bGBP\b/,
     ],
   },
 ];
 
 /**
- * Region prefill from URL suffix (.ca/.uk fast path) then posting-text
- * scoring. Bare "us" never matches — it's a pronoun. Ties and silence
- * return "" and the caller falls back to the default.
+ * Country from the site's address (.ca, .uk), then the posting's own words.
+ * A lowercase "us" never matches: it's a pronoun. Ties and silence return
+ * "", and the form asks.
  */
-export function guessRegion(rawUrl: string, text: string): "us" | "ca" | "uk" | "" {
+export function guessRegion(rawUrl: string, text: string): RegionCode | "" {
   let host = "";
   try {
     host = new URL(rawUrl).hostname.toLowerCase();
@@ -268,16 +282,15 @@ export function guessRegion(rawUrl: string, text: string): "us" | "ca" | "uk" | 
     // unparseable — score the text only
   }
   if (/\.ca$/.test(host)) return "ca";
-  if (/\.co\.uk$|\.uk$/.test(host)) return "uk";
+  if (/\.uk$/.test(host)) return "uk";
   const scores = { us: 0, ca: 0, uk: 0 };
   for (const { region, patterns } of REGION_SIGNALS) {
     for (const p of patterns) if (p.test(text)) scores[region]++;
   }
-  const ranked = (Object.keys(scores) as ("us" | "ca" | "uk")[]).sort(
-    (a, b) => scores[b] - scores[a],
-  );
-  if (scores[ranked[0]] === 0 || scores[ranked[0]] === scores[ranked[1]]) return "";
-  return ranked[0];
+  const ranked = (Object.keys(scores) as RegionCode[]).sort((a, b) => scores[b] - scores[a]);
+  if (scores[ranked[0]] > scores[ranked[1]]) return ranked[0];
+  // Job boards' own country sites, like uk.indeed.com.
+  return (/^(ca|uk)\./.exec(host)?.[1] as RegionCode | undefined) ?? "";
 }
 
 /** Names end up in job.md's quoted header, so no quotes, and never a novel. */
@@ -326,6 +339,29 @@ export function companyFromPage(jsonLd: string[], docTitle: string, url: string)
     }
   }
   return "";
+}
+
+const COUNTRY_NAMES: [RegionCode, RegExp][] = [
+  ["ca", /^(ca|can|canada)$/i],
+  ["us", /^(us|usa|united states( of america)?)$/i],
+  ["uk", /^(uk|gb|gbr|united kingdom|great britain|england|scotland|wales|northern ireland)$/i],
+];
+
+/** The country in the page's JobPosting data; "" for none, several or another. */
+export function countryFromPage(jsonLd: string[]): RegionCode | "" {
+  const field = (node: unknown, key: string): unknown =>
+    typeof node === "object" && node !== null ? (node as Record<string, unknown>)[key] : undefined;
+  const found = parseJobPostings(jsonLd).flatMap((job) =>
+    [job.jobLocation, job.applicantLocationRequirements].flat().flatMap((place) => {
+      const country = field(field(place, "address"), "addressCountry") ?? place;
+      const name = typeof country === "string" ? country : field(country, "name");
+      return typeof name === "string" ? [name.trim()] : [];
+    }),
+  );
+  const codes = new Set(
+    found.map((name) => COUNTRY_NAMES.find(([, pattern]) => pattern.test(name))?.[0] ?? ""),
+  );
+  return codes.size === 1 ? [...codes][0] : "";
 }
 
 /**

@@ -1,8 +1,6 @@
 import {
   CaptureRequest,
   CaptureResponse,
-  EligibilityRequest,
-  EligibilityResponse,
   PENDING_POSTING_KEY,
   PENDING_POSTING_TTL_MS,
   PendingPosting,
@@ -10,6 +8,7 @@ import {
   StatusResponse,
 } from "@jat/shared";
 import { guessCompany } from "@jat/shared";
+import { FORM_KEY, type FormMessage } from "./form-frame.js";
 import { detectTrack, guessRegion, respellCompany, samePostingText } from "./extract.js";
 import {
   LINKEDIN_CLEAN_GROUPS,
@@ -39,6 +38,56 @@ function choice(id: "region" | "track"): string {
 function choose(id: "region" | "track", value: string): void {
   const input = document.querySelector<HTMLInputElement>(`#${id} [value="${value}"]`);
   if (input) input.checked = true;
+}
+
+const COUNTRIES: Record<string, { flag: string; name: string }> = {
+  ca: { flag: "🇨🇦", name: "Canada" },
+  us: { flag: "🇺🇸", name: "US" },
+  uk: { flag: "🇬🇧", name: "UK" },
+};
+/** Picked by hand or stated by the page: later edits to the text must not change it. */
+let countryPicked = false;
+
+/**
+ * A known country is only a flag beside the company, and a click changes it;
+ * the row to pick one shows when the posting doesn't say.
+ */
+function setCountry(code: string): void {
+  const input = document.querySelector<HTMLInputElement>("#region :checked");
+  if (input) input.checked = false;
+  if (code) choose("region", code);
+  const known = COUNTRIES[code];
+  const flag = el("country");
+  flag.hidden = !known;
+  if (known) {
+    flag.textContent = known.flag;
+    flag.title = `${known.name}. Click to change.`;
+    flag.setAttribute("aria-label", `Country: ${known.name}. Change`);
+  }
+  askCountry(!code);
+}
+
+function askCountry(ask: boolean): void {
+  el("region-label").hidden = !ask;
+  el("region").hidden = !ask;
+}
+
+function detectCountry(): void {
+  if (countryPicked) return;
+  const role = (el("role") as HTMLTextAreaElement).value;
+  const text = (el("description") as HTMLTextAreaElement).value;
+  setCountry(guessRegion(prefilledTabUrl, `${role} ${text}`));
+}
+
+/** Framed in the posting's page, rather than Chrome's own popup window. */
+const framed = window.parent !== window;
+
+/** The way out sits beside the view's other buttons, and says what it does. */
+function placeClose(row: "save-row" | "result-actions" | "empty-state"): void {
+  const close = el("close");
+  close.textContent = row === "save-row" ? "Cancel" : "Close";
+  close.hidden = !framed;
+  el(row).append(close);
 }
 
 /** The company's initial, on a colour of its own. */
@@ -100,7 +149,7 @@ async function checkHealth(): Promise<void> {
   try {
     const res = await fetch(`${serverBase()}/health`, { signal: AbortSignal.timeout(5000) });
     if (res.ok) {
-      setHealth("online", "Server Online");
+      setHealth("online", "Server on");
       serverOnline = true;
       const body = (await res.json().catch(() => null)) as { root?: unknown } | null;
       if (body && typeof body.root === "string") {
@@ -108,11 +157,11 @@ async function checkHealth(): Promise<void> {
         await chrome.storage.local.set({ serverRoot: body.root });
       }
     } else {
-      setHealth("offline", "Server Error");
+      setHealth("offline", "Server error");
       serverOnline = false;
     }
   } catch {
-    setHealth("offline", "Server Offline");
+    setHealth("offline", "Server off");
     serverOnline = false;
   }
   refreshCopyButton();
@@ -225,7 +274,7 @@ async function refreshNative(): Promise<void> {
   el("host-hint").hidden = true;
 }
 
-/** The dashboard is an extension page: list, add, and remove false-positive hosts. */
+/** The list of pages and sites that are not job postings. */
 async function openDashboard(): Promise<void> {
   try {
     await chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
@@ -308,14 +357,13 @@ async function resolvePosting(
 async function prefill(): Promise<void> {
   el("save-row").appendChild(el("mark-applied"));
   el("result").hidden = true;
-  const stored = await chrome.storage.local.get(["server", "region", "serverRoot"]);
+  const stored = await chrome.storage.local.get(["server", "serverRoot"]);
   serverBaseUrl =
     typeof stored.server === "string" ? stored.server.replace(/\/$/, "") : DEFAULT_SERVER;
   await loadRepoRoot();
   if (!serverRoot && typeof stored.serverRoot === "string") {
     serverRoot = stored.serverRoot;
   }
-  const storedRegion = stored.region === "us" || stored.region === "uk" ? stored.region : "ca";
 
   // Pill-Open handoff: the exact posting the pill verdict used. The live
   // tab query is not always permitted to see the tab (programmatic
@@ -346,12 +394,14 @@ async function prefill(): Promise<void> {
   let description = "";
   let company = "";
   let names: string[] = [];
+  let country = "";
   if (stash && (!tabUrl || tabUrl === stash.url)) {
     tabUrl = stash.url;
     title = stash.title;
     description = stash.description;
     company = stash.company ?? "";
     names = stash.names ?? [];
+    country = stash.country ?? "";
     try {
       await chrome.storage.session.remove([PENDING_POSTING_KEY]);
     } catch {
@@ -361,13 +411,20 @@ async function prefill(): Promise<void> {
     try {
       const res = (await chrome.tabs.sendMessage(tabId, { type: "JAT_GET_POSTING" })) as {
         ok?: boolean;
-        posting?: { title?: string; description?: string; company?: string; names?: string[] };
+        posting?: {
+          title?: string;
+          description?: string;
+          company?: string;
+          names?: string[];
+          country?: string;
+        };
       };
       if (res?.ok && res.posting) {
         title = res.posting.title ?? "";
         description = res.posting.description ?? "";
         company = res.posting.company ?? "";
         names = res.posting.names ?? [];
+        country = res.posting.country ?? "";
       }
     } catch {
       // content script not on this page — user pastes manually
@@ -381,11 +438,18 @@ async function prefill(): Promise<void> {
   (el("role") as HTMLInputElement).value = title;
   (el("description") as HTMLTextAreaElement).value = description;
   updateCount();
+  // The page itself is right there to read; only a missing text needs a look.
+  (el("posting") as HTMLDetailsElement).open = description.trim() === "";
   choose("track", detectTrack(title, description));
-  choose("region", guessRegion(tabUrl, `${title} ${description}`) || storedRegion);
+  if (country) {
+    // The page's own data beats any guess from its words.
+    countryPicked = true;
+    setCountry(country);
+  } else detectCountry();
   const detected = title.trim() !== "" || description.trim() !== "";
   el("capture-form").hidden = !detected;
   el("empty-state").hidden = detected;
+  placeClose(detected ? "save-row" : "empty-state");
   // Tracked URL + unchanged text: the posting is already saved, so the
   // form gives way to the saved state. Changed text means the URL was
   // recycled for a new posting — keep the form, with a notice.
@@ -415,7 +479,7 @@ async function prefill(): Promise<void> {
 
 function updateCount(): void {
   const n = (el("description") as HTMLTextAreaElement).value.match(/\S+/g)?.length ?? 0;
-  el("count").textContent = n > 0 ? `${n} words` : "";
+  el("count").textContent = n > 0 ? `${n} words` : "empty";
 }
 
 /** Absolute checkout path of a saved folder, for the result links. */
@@ -442,7 +506,8 @@ function renderLinks(folder: string): void {
   // window means the handoff went nowhere — say so instead of nothing.
   vs.addEventListener("click", () => {
     const timer = window.setTimeout(() => {
-      alert("VS Code didn't open — install it from https://code.visualstudio.com, then try again.");
+      // Not alert(): Chrome blocks it inside another site's page.
+      showToast("VS Code didn't open. Install it from code.visualstudio.com, then try again.");
     }, 1500);
     window.addEventListener("blur", () => window.clearTimeout(timer), { once: true });
   });
@@ -467,6 +532,7 @@ function showSavedState(folder: string, markEnabled = true): void {
   el("draft-line").hidden = true;
   el("notes-line").hidden = true;
   el("result-actions").prepend(el("mark-applied"));
+  placeClose("result-actions");
   const mark = el("mark-applied") as HTMLButtonElement;
   mark.disabled = !markEnabled;
   mark.title = markEnabled ? "" : "Saved posting differs — check the folder first";
@@ -521,6 +587,7 @@ function showResult(
     notesLine.hidden = true;
   }
   el("result-actions").prepend(el("mark-applied"));
+  placeClose("result-actions");
   // Failed saves stay unmarked: nothing is ready to send.
   const mark = el("mark-applied") as HTMLButtonElement;
   mark.disabled = !buildOk;
@@ -653,7 +720,10 @@ function setSavingUI(savingNow: boolean): void {
 async function save(): Promise<void> {
   const server = serverBase();
   const region = choice("region");
-  await chrome.storage.local.set({ region });
+  if (!region) {
+    show("Pick the country first: the posting doesn't say.");
+    return;
+  }
 
   let tabUrl = prefilledTabUrl;
   if (!tabUrl) {
@@ -794,131 +864,6 @@ async function save(): Promise<void> {
   showResult(folder, buildOk, buildOutput, model, draft, notes);
 }
 
-/**
- * Advisory visa/graduation-window screen: POSTs the form's posting to the
- * server, which asks the model against the repo's applicant facts. Never
- * legal advice — `uncertain` means the posting was silent, with reasons
- * saying what to verify. Marking ineligible stays a separate click.
- */
-async function checkEligibility(): Promise<void> {
-  const role = (el("role") as HTMLInputElement).value.trim();
-  const description = (el("description") as HTMLTextAreaElement).value;
-  const region = choice("region");
-  let tabUrl = prefilledTabUrl;
-  if (!tabUrl) {
-    try {
-      tabUrl = (await currentTab()).url ?? "";
-    } catch {
-      tabUrl = "";
-    }
-  }
-  const parsed = EligibilityRequest.safeParse({
-    title: role,
-    description,
-    region,
-    url: tabUrl || undefined,
-  });
-  if (!parsed.success) {
-    show(
-      `Fix the form:\n${parsed.error.issues.map((i) => `- ${i.path.join(".")}: ${i.message}`).join("\n")}`,
-    );
-    return;
-  }
-  const btn = el("check-eligibility") as HTMLButtonElement;
-  btn.disabled = true;
-  btn.textContent = "Checking…";
-  try {
-    await ensureServer();
-    let res: Response;
-    try {
-      res = await fetch(`${serverBase()}/api/eligibility`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(parsed.data),
-        signal: AbortSignal.timeout(60000),
-      });
-    } catch {
-      show(`Cannot reach ${serverBase()} — is the capture server running?`);
-      return;
-    }
-    const out = EligibilityResponse.safeParse(await res.json().catch(() => null));
-    if (!res.ok || !out.success) {
-      show("Eligibility check failed — see the server log.");
-      return;
-    }
-    renderEligibility(out.data);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Am I eligible?";
-  }
-}
-
-/** Verdict line plus grounded reasons; the rule-out button follows. */
-function renderEligibility(out: EligibilityResponse): void {
-  const box = el("elig-result");
-  const mark = el("mark-ineligible") as HTMLButtonElement;
-  box.dataset.verdict = out.disabled ? "" : out.verdict;
-  if (out.disabled) {
-    box.textContent =
-      "Eligibility check needs a model — set MODEL_API_URL and MODEL_API_KEY " +
-      "in chrome-job-app-tracker/.env, then restart the server.";
-    box.hidden = false;
-    mark.hidden = true;
-    return;
-  }
-  const head =
-    out.verdict === "eligible"
-      ? "Eligible ✓"
-      : out.verdict === "ineligible"
-        ? "Ineligible"
-        : "Uncertain";
-  const title = document.createElement("b");
-  title.textContent = head;
-  box.replaceChildren(title);
-  const reasons = out.reasons.length > 0 ? out.reasons : out.raw ? [shortReason(out.raw)] : [];
-  if (reasons.length > 0) {
-    const list = document.createElement("ul");
-    for (const r of reasons) {
-      const item = document.createElement("li");
-      item.textContent = r;
-      list.append(item);
-    }
-    box.append(list);
-  }
-  box.hidden = false;
-  mark.hidden = out.verdict === "eligible";
-}
-
-/** Rule-out click after a check: hands the tab URL to the background. */
-async function markIneligibleFromPopup(): Promise<void> {
-  let tabUrl = prefilledTabUrl;
-  if (!tabUrl) {
-    try {
-      tabUrl = (await currentTab()).url ?? "";
-    } catch {
-      show("No tab URL — nothing to mark.");
-      return;
-    }
-  }
-  if (!tabUrl) {
-    show("No tab URL — nothing to mark.");
-    return;
-  }
-  let r: unknown;
-  try {
-    r = await chrome.runtime.sendMessage({ type: "JAT_INELIGIBLE_MARK", url: tabUrl });
-  } catch {
-    showToast("Couldn't reach the background worker — reload the extension.");
-    return;
-  }
-  const ok = (r as { ok?: boolean } | null)?.ok === true;
-  showToast(
-    ok
-      ? "Marked ineligible ✓ — see the Manage page."
-      : "Already saved — can't rule out a tracked posting.",
-  );
-}
-
 async function markApplied(): Promise<void> {
   let tabUrl = prefilledTabUrl;
   if (!tabUrl) {
@@ -984,8 +929,53 @@ async function initLinkedInClean(): Promise<void> {
   }
 }
 
+function tellPage(msg: FormMessage): void {
+  window.parent.postMessage(msg, "*");
+}
+
+/** Only the bar's own frame knows the key; anyone else's shows nothing. */
+async function keyFits(): Promise<boolean> {
+  const key = new URLSearchParams(location.search).get("key");
+  const stored = await chrome.storage.session.get([FORM_KEY]);
+  if (!key || stored[FORM_KEY] !== key) return false;
+  await chrome.storage.session.remove([FORM_KEY]);
+  return true;
+}
+
+function initFrame(): void {
+  document.documentElement.classList.add("framed");
+  el("close").addEventListener("click", () => tellPage({ jat: "close" }));
+  document.addEventListener("keydown", (ev) => {
+    // Mid-save, Escape would hide a run that can't be seen again.
+    if (ev.key === "Escape" && !saving) tellPage({ jat: "close" });
+  });
+  new ResizeObserver(() => {
+    tellPage({ jat: "size", height: Math.ceil(document.body.getBoundingClientRect().height) });
+  }).observe(document.body);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-  el("description").addEventListener("input", updateCount);
+  void (async () => {
+    if (framed && !(await keyFits())) {
+      document.body.replaceChildren();
+      return;
+    }
+    init();
+  })();
+});
+
+function init(): void {
+  if (framed) initFrame();
+  el("description").addEventListener("input", () => {
+    updateCount();
+    detectCountry();
+  });
+  el("country").addEventListener("click", () => askCountry(el("region").hidden));
+  el("region").addEventListener("change", () => {
+    countryPicked = true;
+    show("");
+    setCountry(choice("region"));
+  });
   el("company").addEventListener("input", updateTile);
   // A textarea only so long titles wrap: a role is one line.
   el("role").addEventListener("input", () => {
@@ -995,11 +985,10 @@ document.addEventListener("DOMContentLoaded", () => {
   el("manual-entry").addEventListener("click", () => {
     el("empty-state").hidden = true;
     el("capture-form").hidden = false;
+    placeClose("save-row");
     (el("company") as HTMLInputElement).focus();
   });
   el("save").addEventListener("click", () => void save());
-  el("check-eligibility").addEventListener("click", () => void checkEligibility());
-  el("mark-ineligible").addEventListener("click", () => void markIneligibleFromPopup());
   el("mark-applied").addEventListener("click", () => void markApplied());
   el("copy-srv").addEventListener("click", () => void (serverOnline ? copyStop() : copyStart()));
   el("health").addEventListener("click", () => {
@@ -1022,4 +1011,4 @@ document.addEventListener("DOMContentLoaded", () => {
       polling = false;
     });
   }, 5000);
-});
+}

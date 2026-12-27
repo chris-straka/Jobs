@@ -58,30 +58,6 @@ const SUFFIX = new Set([
 export { slug };
 
 /**
- * Canonicalized, deduped, sorted posting URLs for the ineligible list.
- * Only http(s) URLs survive; tracking params, fragments, `www.`, and
- * trailing slashes collapse via {@link canonicalPostingUrl} so one posting
- * never forks into two entries. Garbage drops out.
- */
-export function normalizeIneligibleUrls(list: unknown): string[] {
-  if (!Array.isArray(list)) return [];
-  const out: string[] = [];
-  for (const raw of list) {
-    if (typeof raw !== "string") continue;
-    const t = raw.trim();
-    let url: URL;
-    try {
-      url = new URL(t);
-    } catch {
-      continue;
-    }
-    if (url.protocol !== "http:" && url.protocol !== "https:") continue;
-    out.push(canonicalPostingUrl(t));
-  }
-  return [...new Set(out)].sort();
-}
-
-/**
  * Host from a pasted posting URL or a bare host. A scheme is prepended when
  * missing, so `example.com/jobs/1` and full URLs both resolve; the port is
  * dropped, matching the pill's own `location.hostname` reports. Null when
