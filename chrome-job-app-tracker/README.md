@@ -13,8 +13,10 @@ the server, and the tests all call it. Install the CLI once with
 Two parts, one thin and one doing the work:
 
 - `packages/extension/` — Manifest V3 extension. A content script extracts the
-  posting text from the visible tab, shows a "Save this job?" pill on likely
-  postings (with "Not a posting" feeding a host-or-path ignore list —
+  posting text from the visible tab, line breaks included, and the company
+  from the page's JobPosting data (else the URL, spelled as the page spells
+  it). It shows a bar with Save on likely
+  postings (with "False positive" feeding a host-or-path ignore list —
   `host/dashboard` mutes only that subtree — and an "Ineligible" button for
   postings you rule out, listed on the Manage page and synced to
   `.jat/ineligible.json`), and
@@ -57,7 +59,8 @@ button only, never the card around it), and the whole home feed column on
 feed paths (single-post permalinks stay visible). My Network and
 Notifications stay visible by default so invites and updates surface. The
 early `document_start` script hides inserts
-before first paint; the popup's LinkedIn section toggles each group live.
+before first paint; the popup's LinkedIn section, shown on
+LinkedIn, toggles each group live.
 Company pages keep their content and their own Home tab: LinkedIn wraps the
 whole page in one section, so a card is hidden only when it holds a single
 module, and it comes back if more content renders into it.
@@ -173,7 +176,7 @@ the fallback. `install.sh uninstall` removes it.
 Endpoints: `GET /health`, `POST /api/capture`, `GET /api/resolve?url=…`,
 `POST /api/status`, `POST /api/eligibility` (see `CaptureRequest`/`StatusRequest`/
 `EligibilityRequest` in `packages/shared/src/schemas.ts`). The popup's
-Check eligibility button screens the posting against the repo's applicant
+"Am I eligible?" button screens the posting against the repo's applicant
 facts (work-auth line, education, invariants) — advisory only, and marking
 ineligible stays a separate click.
 
