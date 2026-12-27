@@ -96,6 +96,8 @@ two or three printed lines.
 3. What backs that up about Chris: how much they have built, or what they are used
    to doing, proved by the bullets below. Every sentence describes the person.
    One project's result ("a pipeline that matched…") belongs in its bullet.
+   Keep it formal: "Master of Science", not "a master's"; "experienced in",
+   not "used to". One idea per sentence, not a string of "and"s.
 4. The value to this job, shown by which wins were chosen. Use the posting's
    names for skills, but not its sentences, job title, company, or city.
 
