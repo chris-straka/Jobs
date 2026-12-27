@@ -1,6 +1,7 @@
 import {
   CaptureRequest,
   CaptureResponse,
+  JobReadResponse,
   PENDING_POSTING_KEY,
   PENDING_POSTING_TTL_MS,
   PendingPosting,
@@ -30,53 +31,89 @@ function show(text: string): void {
   el("status").textContent = text;
 }
 
-/** The picked value of a segmented control. */
-function choice(id: "region" | "track"): string {
-  return document.querySelector<HTMLInputElement>(`#${id} :checked`)?.value ?? "";
+const TRACKS: Record<string, string> = { swe: "Software engineer", csa: "Systems analyst" };
+/** Two resumes, so the label that names one also switches to the other. */
+function setTrack(track: string): void {
+  const other = track === "swe" ? "csa" : "swe";
+  el("track").dataset.value = track;
+  el("track-name").textContent = `${TRACKS[track]} resume`;
+  el("track").title = `Switch to ${TRACKS[other]}`;
 }
 
-function choose(id: "region" | "track", value: string): void {
-  const input = document.querySelector<HTMLInputElement>(`#${id} [value="${value}"]`);
-  if (input) input.checked = true;
+function pickedCountry(): string {
+  return document.querySelector<HTMLInputElement>("#region :checked")?.value ?? "";
 }
 
-const COUNTRIES: Record<string, { flag: string; name: string }> = {
-  ca: { flag: "🇨🇦", name: "Canada" },
-  us: { flag: "🇺🇸", name: "US" },
-  uk: { flag: "🇬🇧", name: "UK" },
-};
-/** Picked by hand or stated by the page: later edits to the text must not change it. */
-let countryPicked = false;
+/** The country's flag; all three, to pick from, when it isn't known. */
+function setCountry(code: string): void {
+  for (const flag of document.querySelectorAll<HTMLInputElement>("#region input")) {
+    flag.checked = flag.value === code;
+  }
+  el("region").classList.toggle("open", !code);
+}
+
+/** Set by the user, or stated in the page's own data: no guess replaces it. */
+const settled = { role: false, company: false, country: false, track: false };
+let siteNames: string[] = [];
+/** The model's reading while it runs; Save waits for it. */
+let reading: Promise<void> | null = null;
+let readings = 0;
+/** The model has read this text, which beats what the rules make of it. */
+let modelRead = false;
 
 /**
- * A known country is only a flag beside the company, and a click changes it;
- * the row to pick one shows when the posting doesn't say.
+ * Have the model say what job this is. The rules have already filled the form
+ * in, so this only corrects them.
  */
-function setCountry(code: string): void {
-  const input = document.querySelector<HTMLInputElement>("#region :checked");
-  if (input) input.checked = false;
-  if (code) choose("region", code);
-  const known = COUNTRIES[code];
-  const flag = el("country");
-  flag.hidden = !known;
-  if (known) {
-    flag.textContent = known.flag;
-    flag.title = `${known.name}. Click to change.`;
-    flag.setAttribute("aria-label", `Country: ${known.name}. Change`);
+function readPosting(): void {
+  if ((el("description") as HTMLTextAreaElement).value.trim() === "") return;
+  const turn = ++readings;
+  el("capture-form").classList.add("reading");
+  reading = fillFromModel(() => turn === readings).finally(() => {
+    if (turn !== readings) return;
+    reading = null;
+    el("capture-form").classList.remove("reading");
+  });
+}
+
+/** @param current false once newer text is being read instead */
+async function fillFromModel(current: () => boolean): Promise<void> {
+  const role = el("role") as HTMLTextAreaElement;
+  const company = el("company") as HTMLInputElement;
+  let job: JobReadResponse;
+  try {
+    const res = await fetch(`${serverBase()}/api/read`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        url: prefilledTabUrl,
+        title: role.value,
+        names: siteNames,
+        description: (el("description") as HTMLTextAreaElement).value,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    job = JobReadResponse.parse(await res.json());
+  } catch {
+    return; // model or server unavailable — the rules' answers stand
   }
-  askCountry(!code);
+  if (!current()) return;
+  if (job.title && !settled.role) role.value = job.title;
+  if (job.company && !settled.company) company.value = job.company;
+  updateTile();
+  if (job.track && !settled.track) setTrack(job.track);
+  // Neither resume header fits another country, so that one is asked.
+  if (job.country && !settled.country) setCountry(job.country === "other" ? "" : job.country);
+  modelRead = job.track !== null;
 }
 
-function askCountry(ask: boolean): void {
-  el("region-label").hidden = !ask;
-  el("region").hidden = !ask;
-}
-
-function detectCountry(): void {
-  if (countryPicked) return;
+/** Read both off the posting, and again as its text is edited. */
+function detectChoices(): void {
   const role = (el("role") as HTMLTextAreaElement).value;
   const text = (el("description") as HTMLTextAreaElement).value;
-  setCountry(guessRegion(prefilledTabUrl, `${role} ${text}`));
+  if (modelRead) return;
+  if (!settled.track) setTrack(detectTrack(role, text));
+  if (!settled.country) setCountry(guessRegion(prefilledTabUrl, `${role} ${text}`));
 }
 
 /** Framed in the posting's page, rather than Chrome's own popup window. */
@@ -437,15 +474,16 @@ async function prefill(): Promise<void> {
   el("li-clean").hidden = !URL.canParse(tabUrl) || !isLinkedInHost(new URL(tabUrl).hostname);
   (el("role") as HTMLInputElement).value = title;
   (el("description") as HTMLTextAreaElement).value = description;
-  updateCount();
-  // The page itself is right there to read; only a missing text needs a look.
-  (el("posting") as HTMLDetailsElement).open = description.trim() === "";
-  choose("track", detectTrack(title, description));
+  settled.company = company !== "";
+  siteNames = names;
+  // The page is right there to read; the box is only for pasting a text in.
+  el("description").hidden = description.trim() !== "";
   if (country) {
     // The page's own data beats any guess from its words.
-    countryPicked = true;
+    settled.country = true;
     setCountry(country);
-  } else detectCountry();
+  }
+  detectChoices();
   const detected = title.trim() !== "" || description.trim() !== "";
   el("capture-form").hidden = !detected;
   el("empty-state").hidden = detected;
@@ -474,12 +512,8 @@ async function prefill(): Promise<void> {
     } else {
       note.hidden = true;
     }
+    readPosting();
   }
-}
-
-function updateCount(): void {
-  const n = (el("description") as HTMLTextAreaElement).value.match(/\S+/g)?.length ?? 0;
-  el("count").textContent = n > 0 ? `${n} words` : "empty";
 }
 
 /** Absolute checkout path of a saved folder, for the result links. */
@@ -718,8 +752,16 @@ function setSavingUI(savingNow: boolean): void {
  * the folder, build state, fit report, and any model suggestions.
  */
 async function save(): Promise<void> {
+  if (reading) {
+    const button = el("save") as HTMLButtonElement;
+    button.disabled = true;
+    show("Reading the posting…");
+    await reading;
+    button.disabled = false;
+    show("");
+  }
   const server = serverBase();
-  const region = choice("region");
+  const region = pickedCountry();
   if (!region) {
     show("Pick the country first: the posting doesn't say.");
     return;
@@ -736,7 +778,7 @@ async function save(): Promise<void> {
   }
   const role = (el("role") as HTMLInputElement).value.trim();
   const description = (el("description") as HTMLTextAreaElement).value;
-  const track = choice("track");
+  const track = el("track").dataset.value;
   const parsed = CaptureRequest.safeParse({
     url: tabUrl,
     company: (el("company") as HTMLInputElement).value.trim(),
@@ -949,9 +991,10 @@ function initFrame(): void {
     // Mid-save, Escape would hide a run that can't be seen again.
     if (ev.key === "Escape" && !saving) tellPage({ jat: "close" });
   });
+  const main = document.querySelector("main") as HTMLElement;
   new ResizeObserver(() => {
-    tellPage({ jat: "size", height: Math.ceil(document.body.getBoundingClientRect().height) });
-  }).observe(document.body);
+    tellPage({ jat: "size", height: Math.ceil(main.getBoundingClientRect().height) });
+  }).observe(main);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -966,21 +1009,36 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function init(): void {
   if (framed) initFrame();
+  let pasteTimer: number | undefined;
   el("description").addEventListener("input", () => {
-    updateCount();
-    detectCountry();
+    modelRead = false;
+    detectChoices();
+    // Pasted or typed in: read it once it has settled.
+    window.clearTimeout(pasteTimer);
+    pasteTimer = window.setTimeout(readPosting, 800);
   });
-  el("country").addEventListener("click", () => askCountry(el("region").hidden));
-  el("region").addEventListener("change", () => {
-    countryPicked = true;
-    show("");
-    setCountry(choice("region"));
+  el("track").addEventListener("click", () => {
+    settled.track = true;
+    setTrack(el("track").dataset.value === "swe" ? "csa" : "swe");
   });
-  el("company").addEventListener("input", updateTile);
+  for (const flag of document.querySelectorAll("#region input")) {
+    flag.addEventListener("click", () => {
+      // The first click on the one flag shows the others; the next one picks.
+      if (el("region").classList.toggle("open")) return;
+      settled.country = true;
+      show("");
+    });
+  }
+  el("company").addEventListener("input", () => {
+    settled.company = true;
+    updateTile();
+  });
   // A textarea only so long titles wrap: a role is one line.
   el("role").addEventListener("input", () => {
+    settled.role = true;
     const role = el("role") as HTMLTextAreaElement;
     if (role.value.includes("\n")) role.value = role.value.replace(/\s*\n\s*/g, " ");
+    detectChoices();
   });
   el("manual-entry").addEventListener("click", () => {
     el("empty-state").hidden = true;

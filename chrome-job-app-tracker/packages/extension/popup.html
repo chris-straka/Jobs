@@ -18,7 +18,6 @@
         --good: #1a7f4b;
         --bad: #c9303c;
         --warn: #96610a;
-        --thumb: #fff;
         --spring: cubic-bezier(0.3, 1.35, 0.5, 1);
         --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
       }
@@ -34,7 +33,6 @@
           --good: #4cc38a;
           --bad: #ff7b81;
           --warn: #f5ac33;
-          --thumb: #3a4452;
         }
       }
       /* NOTE: transparent html + body radius does NOT round the popup
@@ -57,9 +55,24 @@
           sans-serif;
       }
 
-      /* On the page: as wide as its frame, and nothing but the job. */
+      /* On the page: as wide as its frame, and nothing but the job. The frame
+         grows upward, so the contents rest on its bottom edge: whatever opens,
+         the parts below it stay still. */
+      .framed {
+        /* Set, or the browser would take over the body's scrolling. */
+        overflow: hidden;
+      }
       .framed body {
+        display: flex;
+        flex-direction: column-reverse;
         width: auto;
+        height: 100vh;
+        padding: 0;
+        overflow-y: auto;
+        scrollbar-width: none;
+      }
+      .framed main {
+        flex: none;
         padding: 20px;
       }
       .framed:has(#health.online) :is(footer, #host-hint, #copy-row) {
@@ -207,14 +220,44 @@
         display: flex;
         align-items: center;
       }
-      #country {
+      /* One flag, until it's clicked or the posting doesn't say. */
+      #region {
+        display: flex;
         flex: none;
-        width: auto;
+        align-items: center;
+        color: var(--muted);
+      }
+      #region label {
+        position: relative;
         padding: 0 5px;
         font-size: 17px;
         line-height: 1.4;
-        background: none;
         border-radius: 7px;
+        cursor: pointer;
+      }
+      #region label:hover {
+        background: var(--hover);
+      }
+      #region label:has(:focus-visible) {
+        outline: 2px solid var(--accent);
+      }
+      #region input {
+        position: absolute;
+        inset: 0;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      /* The chosen flag leads, so it never moves when the others appear. */
+      #region label:has(:checked) {
+        order: -1;
+      }
+      #region.open label:has(:checked) {
+        background: var(--panel);
+      }
+      #region:not(.open) label:not(:has(:checked)),
+      #region:has(:checked) span {
+        display: none;
       }
       #role:hover,
       #company:hover {
@@ -230,103 +273,27 @@
         opacity: 0.7;
       }
 
-      /* One click per choice; the thumb slides to it. */
-      #choices {
-        display: grid;
-        grid-template-columns: max-content 1fr;
-        align-items: center;
-        gap: 8px 14px;
-        margin-top: 16px;
-      }
-      #choices > span {
-        font-size: 12px;
-        color: var(--muted);
-      }
-      .seg {
-        --n: 2;
-        --i: 0;
-        position: relative;
-        display: grid;
-        grid-template-columns: repeat(var(--n), 1fr);
-        padding: 3px;
-        background: var(--panel);
-        border-radius: 10px;
-      }
-      #region {
-        --n: 3;
-      }
-      .seg:has(label:nth-child(2) :checked) {
-        --i: 1;
-      }
-      .seg:has(label:nth-child(3) :checked) {
-        --i: 2;
-      }
-      /* Nothing picked, nothing raised. */
-      .seg:not(:has(:checked))::before {
-        opacity: 0;
-      }
-      .seg::before {
-        content: "";
-        position: absolute;
-        inset: 3px auto 3px 3px;
-        width: calc((100% - 6px) / var(--n));
-        background: var(--thumb);
-        border-radius: 7px;
-        box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
-        transform: translateX(calc(100% * var(--i)));
-        transition: transform 0.28s var(--spring);
-      }
-      .seg label {
-        position: relative;
+      #track {
+        justify-content: flex-start;
+        gap: 8px;
+        margin-top: 14px;
         padding: 5px 0;
-        text-align: center;
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--muted);
-        border-radius: 7px;
-        cursor: pointer;
-        transition: color 0.15s ease;
+        font-size: 12.5px;
+        font-weight: 400;
+        background: none;
       }
-      .seg label:has(:checked) {
-        color: var(--fg);
+      #track:hover:not(:disabled) {
+        color: var(--accent);
+        background: none;
       }
-      .seg label:has(:focus-visible) {
-        outline: 2px solid var(--accent);
-      }
-      .seg input {
-        position: absolute;
-        inset: 0;
-        margin: 0;
-        opacity: 0;
-        cursor: pointer;
+      #track svg {
+        width: 13px;
+        height: 13px;
       }
 
-      #posting {
-        margin-top: 12px;
-      }
-      #posting summary {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 4px 0;
-        font-size: 12px;
-        color: var(--muted);
-        list-style: none;
-        cursor: pointer;
-      }
-      #posting summary:hover {
-        color: var(--fg);
-      }
-      #posting summary svg {
-        width: 12px;
-        height: 12px;
-        transition: transform 0.2s var(--ease);
-      }
-      #posting[open] summary svg {
-        transform: rotate(90deg);
-      }
-      #count {
-        margin-left: auto;
+      /* The model is still reading; what's shown may yet improve. */
+      .reading #tile {
+        animation: pulse 1.1s ease-in-out infinite;
       }
       #description {
         display: block;
@@ -682,102 +649,105 @@
     </style>
   </head>
   <body>
-    <div id="empty-state" hidden>
-      <p>No posting on this page</p>
-      <button id="manual-entry" type="button">Enter it myself</button>
-    </div>
-    <div id="capture-form">
-      <div id="fields">
-        <div id="recycled-note" class="notice" hidden></div>
-        <div id="job">
-          <div id="tile" aria-hidden="true"></div>
-          <div>
-            <textarea
-              id="role"
-              rows="1"
-              placeholder="Role"
-              aria-label="Role"
-              spellcheck="false"
-            ></textarea>
-            <div id="employer">
-              <input id="company" placeholder="Company" aria-label="Company" spellcheck="false" />
-              <button id="country" type="button" hidden></button>
+    <main>
+      <div id="empty-state" hidden>
+        <p>No posting on this page</p>
+        <button id="manual-entry" type="button">Enter it myself</button>
+      </div>
+      <div id="capture-form">
+        <div id="fields">
+          <div id="recycled-note" class="notice" hidden></div>
+          <div id="job">
+            <div id="tile" aria-hidden="true"></div>
+            <div>
+              <textarea
+                id="role"
+                rows="1"
+                placeholder="Role"
+                aria-label="Role"
+                spellcheck="false"
+              ></textarea>
+              <div id="employer">
+                <input id="company" placeholder="Company" aria-label="Company" spellcheck="false" />
+                <div id="region" role="radiogroup" aria-label="Country">
+                  <span>Country?</span>
+                  <label title="Canada"
+                    ><input type="radio" name="region" value="ca" aria-label="Canada" />🇨🇦</label
+                  >
+                  <label title="US"
+                    ><input type="radio" name="region" value="us" aria-label="US" />🇺🇸</label
+                  >
+                  <label title="UK"
+                    ><input type="radio" name="region" value="uk" aria-label="UK" />🇬🇧</label
+                  >
+                </div>
+              </div>
             </div>
           </div>
+          <button id="track" type="button">
+            <svg viewBox="0 0 24 24"><path d="M4 8h15l-4-4M20 16H5l4 4" /></svg>
+            <span id="track-name"></span>
+          </button>
+          <textarea
+            id="description"
+            placeholder="Paste the posting here"
+            aria-label="Posting text"
+            spellcheck="false"
+          ></textarea>
         </div>
-        <div id="choices">
-          <span id="region-label" hidden>Country</span>
-          <div id="region" class="seg" role="radiogroup" aria-labelledby="region-label" hidden>
-            <label><input type="radio" name="region" value="ca" />🇨🇦 Canada</label>
-            <label><input type="radio" name="region" value="us" />🇺🇸 US</label>
-            <label><input type="radio" name="region" value="uk" />🇬🇧 UK</label>
-          </div>
-          <span id="track-label">Resume</span>
-          <div id="track" class="seg" role="radiogroup" aria-labelledby="track-label">
-            <label><input type="radio" name="track" value="swe" checked />Software engineer</label>
-            <label><input type="radio" name="track" value="csa" />Systems analyst</label>
-          </div>
+        <div class="btn-row" id="save-row">
+          <button id="save" class="primary" type="button">Save and tailor resume</button>
+          <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
+          <button id="cancel-save" type="button" hidden>Stop saving</button>
+          <button id="close" type="button" hidden>Cancel</button>
         </div>
-        <details id="posting">
-          <summary>
-            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg>Posting text
-            <span id="count"></span>
-          </summary>
-          <textarea id="description" aria-label="Posting text" spellcheck="false"></textarea>
-        </details>
       </div>
-      <div class="btn-row" id="save-row">
-        <button id="save" class="primary" type="button">Save and tailor resume</button>
-        <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
-        <button id="cancel-save" type="button" hidden>Stop saving</button>
-        <button id="close" type="button" hidden>Cancel</button>
+      <div id="result" hidden>
+        <div id="tick" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        </div>
+        <p id="result-title"></p>
+        <p id="build-line"></p>
+        <pre id="build-output" hidden></pre>
+        <p id="draft-line" hidden></p>
+        <p id="notes-line" hidden></p>
+        <div id="result-links"></div>
+        <div class="btn-row" id="result-actions"></div>
       </div>
-    </div>
-    <div id="result" hidden>
-      <div id="tick" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-      </div>
-      <p id="result-title"></p>
-      <p id="build-line"></p>
-      <pre id="build-output" hidden></pre>
-      <p id="draft-line" hidden></p>
-      <p id="notes-line" hidden></p>
-      <div id="result-links"></div>
-      <div class="btn-row" id="result-actions"></div>
-    </div>
-    <div id="progress" hidden><i></i></div>
-    <div id="status" role="status"></div>
-    <details id="li-clean" hidden>
-      <summary>
-        <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg>Hide on LinkedIn
-      </summary>
-      <label>People also viewed<input type="checkbox" id="li-peopleAlsoViewed" /></label>
-      <label>People you may know<input type="checkbox" id="li-peopleYouMayKnow" /></label>
-      <label>You might like<input type="checkbox" id="li-youMightLike" /></label>
-      <label>Add to your feed<input type="checkbox" id="li-followSuggestions" /></label>
-      <label>Premium offers<input type="checkbox" id="li-premiumUpsell" /></label>
-      <label>Loading placeholders<input type="checkbox" id="li-loadingSkeletons" /></label>
-      <label>Home button<input type="checkbox" id="li-navHome" /></label>
-      <label>My Network button<input type="checkbox" id="li-navNetwork" /></label>
-      <label>For Business menu<input type="checkbox" id="li-navBusiness" /></label>
-      <label>LinkedIn News<input type="checkbox" id="li-linkedinNews" /></label>
-      <label>Promoted ads<input type="checkbox" id="li-promotedAds" /></label>
-      <label>Home feed<input type="checkbox" id="li-homeFeed" /></label>
-      <label>Notifications button<input type="checkbox" id="li-navNotifications" /></label>
-      <label>Profile analytics<input type="checkbox" id="li-profileAnalytics" /></label>
-      <label>Profile activity<input type="checkbox" id="li-profileActivity" /></label>
-    </details>
-    <div id="host-hint" class="hint" hidden></div>
-    <div id="copy-row" hidden><button id="copy-srv" type="button">Copy start cmd</button></div>
-    <footer>
-      <button id="health" class="pending" type="button" disabled>
-        <span id="health-dot"></span>
-        <span class="swap"
-          ><span id="health-text">Checking server…</span><span id="health-action"></span
-        ></span>
-      </button>
-      <button id="open-dashboard" type="button">Not job postings</button>
-    </footer>
+      <div id="progress" hidden><i></i></div>
+      <div id="status" role="status"></div>
+      <details id="li-clean" hidden>
+        <summary>
+          <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg>Hide on LinkedIn
+        </summary>
+        <label>People also viewed<input type="checkbox" id="li-peopleAlsoViewed" /></label>
+        <label>People you may know<input type="checkbox" id="li-peopleYouMayKnow" /></label>
+        <label>You might like<input type="checkbox" id="li-youMightLike" /></label>
+        <label>Add to your feed<input type="checkbox" id="li-followSuggestions" /></label>
+        <label>Premium offers<input type="checkbox" id="li-premiumUpsell" /></label>
+        <label>Loading placeholders<input type="checkbox" id="li-loadingSkeletons" /></label>
+        <label>Home button<input type="checkbox" id="li-navHome" /></label>
+        <label>My Network button<input type="checkbox" id="li-navNetwork" /></label>
+        <label>For Business menu<input type="checkbox" id="li-navBusiness" /></label>
+        <label>LinkedIn News<input type="checkbox" id="li-linkedinNews" /></label>
+        <label>Promoted ads<input type="checkbox" id="li-promotedAds" /></label>
+        <label>Home feed<input type="checkbox" id="li-homeFeed" /></label>
+        <label>Notifications button<input type="checkbox" id="li-navNotifications" /></label>
+        <label>Profile analytics<input type="checkbox" id="li-profileAnalytics" /></label>
+        <label>Profile activity<input type="checkbox" id="li-profileActivity" /></label>
+      </details>
+      <div id="host-hint" class="hint" hidden></div>
+      <div id="copy-row" hidden><button id="copy-srv" type="button">Copy start cmd</button></div>
+      <footer>
+        <button id="health" class="pending" type="button" disabled>
+          <span id="health-dot"></span>
+          <span class="swap"
+            ><span id="health-text">Checking server…</span><span id="health-action"></span
+          ></span>
+        </button>
+        <button id="open-dashboard" type="button">Not job postings</button>
+      </footer>
+    </main>
     <div id="toast" hidden></div>
     <script src="dist/popup.js"></script>
   </body>

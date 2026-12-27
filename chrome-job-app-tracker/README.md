@@ -19,8 +19,10 @@ Two parts, one thin and one doing the work:
   "Not a job" (see Not job postings), and it watches apply-button clicks to
   offer one-click "Mark applied". Save opens the form on the page itself; the
   toolbar button opens the same form (`popup.html`), and is the fallback on pages
-  that refuse to show it. The form (company, role, country, resume, editable
-  posting text) validates with Zod and POSTs to the local server. Any site could
+  that refuse to show it. The form (role, company, country, resume) fills itself
+  in: simple rules at once, then the model corrects them a second or two later
+  (`POST /api/read`). It shows a box for the posting text only when the page had
+  none to read. It validates with Zod and POSTs to the local server. Any site could
   try to frame the form, so it stays blank without a one-time key that only the
   content script gets. Nothing in the browser writes files: browsers don't allow
   that.
@@ -173,7 +175,8 @@ ja share                   # update by hand; add/status/extension do it already
 
 The model is DeepSeek, reached through ccez-words on this Mac, which adds the
 keyring's `deepseek` key (`keys key add deepseek`); this app never holds it. A
-save sends the posting, the bullet library, the skills list, and the invariants.
+save sends the posting, the bullet library, the skills list, and the invariants;
+opening the form sends the posting, the page's title and its address.
 Contact details are never sent.
 
 Overrides go in `chrome-job-app-tracker/.env` (git-ignored, loaded explicitly
@@ -197,7 +200,7 @@ buttons and hides them again if the host is missing — copy buttons are always
 the fallback. `install.sh uninstall` removes it.
 
 Endpoints: `GET /health`, `POST /api/capture`, `GET /api/resolve?url=…`,
-`POST /api/status` (see `CaptureRequest`/`StatusRequest` in
+`POST /api/status`, `POST /api/read` (see `CaptureRequest`/`StatusRequest` in
 `packages/shared/src/schemas.ts`).
 
 ## Fair-use note

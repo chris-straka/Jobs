@@ -7,6 +7,7 @@ import {
   CaptureRequest,
   CaptureResponse,
   HealthResponse,
+  JobReadRequest,
   OpenRequest,
   OpenResponse,
   ResolveResponse,
@@ -39,6 +40,7 @@ import {
 import type { BulletRef, ModelSuggestion } from "@jat/shared";
 import { autoDraftEnabled, buildResumeTyp, dropOneBullet, TIGHT_KNOBS } from "./draft.js";
 import { suggest } from "./model.js";
+import { readJob } from "./read.js";
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 
@@ -235,6 +237,22 @@ export function startServer(
         }
         shareInBackground(root);
         json(res, 200, StatusResponse.parse(parsed.data));
+        return;
+      }
+      if (req.method === "POST" && req.url === "/api/read") {
+        let body: unknown;
+        try {
+          body = JSON.parse(await readBody(req));
+        } catch {
+          json(res, 400, { error: "invalid JSON body" });
+          return;
+        }
+        const parsed = JobReadRequest.safeParse(body);
+        if (!parsed.success) {
+          json(res, 400, { error: "invalid read request", issues: parsed.error.issues });
+          return;
+        }
+        json(res, 200, await readJob(parsed.data));
         return;
       }
       if (req.method === "POST" && req.url === "/api/open") {

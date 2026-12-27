@@ -119,31 +119,44 @@ test("popup save creates an application through the real server", async ({ page,
       },
       {
         jobUrl: `${site.url}/e2e/fixture-job.html`,
-        description: `prefill ${"x".repeat(200)}`,
+        // An unreadable page: the posting gets pasted in.
+        description: "",
         serverUrl: capture.url,
         serverRoot: dir,
       },
     );
 
     await page.goto(`${site.url}/popup.html`);
+    await page.locator("#manual-entry").click();
     await page.locator("#company").fill("Acme");
     await page.locator("#role").fill("Backend Engineer");
-    // The text is on the page behind the form, so it starts folded away.
-    await expect(page.locator("#description")).toBeHidden();
-    await page.locator("#posting summary").click();
     // The country comes from the text; only when that is silent does it ask.
     await page.locator("#description").fill("Backend engineer, remote.");
-    await expect(page.locator("#region")).toBeVisible();
+    const flags = page.locator("#region label:visible");
+    await expect(flags).toHaveCount(3);
     await page.locator("#save").click();
     await expect(page.locator("#status")).toContainText("Pick the country");
     await page.locator("#description").fill(JD);
-    await expect(page.locator("#region")).toBeHidden();
-    await expect(page.locator("#country")).toHaveText("🇨🇦");
+    await expect(flags).toHaveText(["🇨🇦"]);
+    // A click offers the others in place, and the pick outlasts later edits.
+    await flags.click();
+    await expect(flags).toHaveCount(3);
+    await flags.last().click();
+    await page.locator("#description").fill(`${JD} `);
+    await expect(flags).toHaveText(["🇬🇧"]);
+    await flags.click();
+    await flags.filter({ hasText: "🇨🇦" }).click();
+    await page.locator("#description").fill(JD);
 
-    // No server field; track is a dropdown defaulting to the detected track.
-    await expect(page.locator("#server")).toHaveCount(0);
-    await expect(page.locator("#track")).toBeVisible();
-    await expect(page.locator("#track :checked")).toHaveValue("swe");
+    // The title picks the resume; a click switches it, and that sticks.
+    const track = page.locator("#track");
+    await expect(track).toHaveText("Software engineer resume");
+    await page.locator("#role").fill("Systems Analyst");
+    await expect(track).toHaveText("Systems analyst resume");
+    await track.click();
+    await page.locator("#role").fill("Junior Systems Analyst");
+    await expect(track).toHaveText("Software engineer resume");
+    await page.locator("#role").fill("Backend Engineer");
     // Untracked URL: mark-applied waits for the save.
     await expect(page.locator("#mark-applied")).toBeDisabled();
     await expect(page.locator("#copy-row")).toBeVisible();
@@ -1016,11 +1029,21 @@ test("the form loads inside a page only with its one-time key", async ({ page })
       },
       { stash: { url, title: "Backend Engineer", description: JD, at: Date.now() } },
     );
+    // The model corrects what the rules made of the page, which says Toronto.
+    await page.route("http://127.0.0.1:9/api/read", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.fulfill({
+        headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" },
+        json: { title: "Systems Analyst", company: "Acme", country: "uk", track: "csa" },
+      });
+    });
     const open = async (key: string): Promise<void> => {
       await page.goto(url);
       await page.evaluate((src) => {
         const frame = document.createElement("iframe");
         frame.id = "form";
+        // As wide as on a page, in a window too short to show it all.
+        frame.style.cssText = "width: 460px; height: 120px";
         frame.src = src;
         document.body.replaceChildren(frame);
       }, `${site.url}/popup.html?key=${key}`);
@@ -1035,8 +1058,18 @@ test("the form loads inside a page only with its one-time key", async ({ page })
 
     await open("right");
     await expect(form.locator("#role")).toHaveValue("Backend Engineer");
+    await expect(form.locator("#track")).toHaveText("Software engineer resume");
+    // The page is right there: no box to read its text in.
+    await expect(form.locator("#description")).toBeHidden();
+    await form.locator("#company").fill("Typed Ltd");
+    await expect(form.locator("#track")).toHaveText("Systems analyst resume");
+    await expect(form.locator("#role")).toHaveValue("Systems Analyst");
+    await expect(form.locator("#region label:visible")).toHaveText(["🇬🇧"]);
+    // What the user typed meanwhile is left alone.
+    await expect(form.locator("#company")).toHaveValue("Typed Ltd");
     await expect(form.locator("#close")).toHaveText("Cancel");
     await expect.poll(async () => (await seen()).some((m) => m.jat === "size")).toBe(true);
+    await form.locator("#role").click();
     await form.locator("#close").click();
     await expect.poll(async () => (await seen()).some((m) => m.jat === "close")).toBe(true);
   } finally {

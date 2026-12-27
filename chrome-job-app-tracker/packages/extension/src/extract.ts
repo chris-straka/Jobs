@@ -208,10 +208,6 @@ export function pickTitle(h1: string, og: string, docTitle: string): string {
 }
 
 /**
- * Track from the posting itself: analyst work is CSA, everything else SWE.
- * A prefill guess, not a verdict — the field stays editable in resume.typ.
- */
-/**
  * Same posting, or a recycled URL? Compares the live extraction against the
  * saved job.md body, ignoring whitespace and bullet marks: postings saved
  * before line breaks were kept ran their paragraphs together. Strict on
@@ -225,8 +221,24 @@ export function samePostingText(live: string, saved: string | null): boolean {
   return a !== "" && a === norm(saved);
 }
 
+const ANALYST =
+  /\b(?:analysts?|help ?desk|service desk|(?:it|technical|desktop|application) support|systems? administrators?)\b/gi;
+const ENGINEER =
+  /\b(?:(?:software|web|back-?end|front-?end|full[- ]?stack|data|ml|platform|cloud|devops|mobile) (?:engineer|developer)|developer|engineer|programmer|swe)s?\b/gi;
+
+/**
+ * Which resume fits: systems analyst (csa) or software engineer (swe). The
+ * title decides, since plenty of engineering jobs "work with analysts". Only
+ * a title that names neither, like "Graduate Programme", leaves it to which
+ * the text mentions more.
+ */
 export function detectTrack(title: string, description: string): "swe" | "csa" {
-  return /analyst/i.test(`${title} ${description}`) ? "csa" : "swe";
+  const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
+  // "Programmer Analyst" is analyst work; "Software Engineer, Analyst Tools" isn't.
+  if (/\bsoftware (?:engineer|developer)/i.test(title)) return "swe";
+  if (count(title, ANALYST) > 0) return "csa";
+  if (count(title, ENGINEER) > 0) return "swe";
+  return count(description, ANALYST) > count(description, ENGINEER) ? "csa" : "swe";
 }
 
 export type RegionCode = "us" | "ca" | "uk";

@@ -337,10 +337,24 @@ describe("pickTitle", () => {
 });
 
 describe("detectTrack", () => {
-  it("calls analyst work csa and everything else swe", () => {
-    expect(detectTrack("Business Systems Analyst", "")).toBe("csa");
-    expect(detectTrack("Software Developer Student", "")).toBe("swe");
-    expect(detectTrack("Engineer", "works with data analysts daily")).toBe("csa");
+  it("goes by the title", () => {
+    const team = "Work with our analysts. Every analyst relies on you.";
+    for (const title of ["Business Systems Analyst", "Programmer Analyst", "IT Support Technician"])
+      expect(detectTrack(title, "Work with software engineers and developers.")).toBe("csa");
+    for (const title of [
+      "Software Developer Student",
+      "Data Engineer",
+      "Software Engineer, Analyst Tools",
+    ])
+      expect(detectTrack(title, team)).toBe("swe");
+  });
+
+  it("goes by the text when the title names neither", () => {
+    expect(detectTrack("Graduate Programme", "You will be an analyst on our service desk.")).toBe(
+      "csa",
+    );
+    expect(detectTrack("Graduate Programme", "Join as a developer; meet analysts.")).toBe("swe");
+    expect(detectTrack("", "")).toBe("swe");
   });
 });
 

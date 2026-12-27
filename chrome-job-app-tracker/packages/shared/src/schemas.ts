@@ -148,6 +148,24 @@ export const FalsePositives = z.object({
 });
 export type FalsePositives = z.infer<typeof FalsePositives>;
 
+/** The page's text, for the model to say what job it is. */
+export const JobReadRequest = z.object({
+  url: z.string(),
+  title: z.string(),
+  names: z.array(z.string()),
+  description: z.string().min(1),
+});
+export type JobReadRequest = z.infer<typeof JobReadRequest>;
+
+/** Null wherever the model gave no usable answer. */
+export const JobReadResponse = z.object({
+  title: z.string().nullable(),
+  company: z.string().nullable(),
+  country: z.union([Region, z.literal("other")]).nullable(),
+  track: Track.nullable(),
+});
+export type JobReadResponse = z.infer<typeof JobReadResponse>;
+
 /**
  * Pill-to-popup handoff: the content script stashes the exact posting the
  * pill verdict used, because the popup's own tab query is not always
