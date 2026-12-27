@@ -19,6 +19,10 @@ const nativeCalls: unknown[] = [];
 let buildOnDisk = "";
 let openPages: unknown[] = [];
 let reloads = 0;
+/** Which entries the server accepts, and the lists it has on disk. */
+let keeps: (entry: string) => boolean = () => true;
+let files: Record<string, Record<string, string[]>> = {};
+const onInstalled: (() => void)[] = [];
 const localStore: Record<string, unknown> = {};
 const sessionStore: Record<string, unknown> = {};
 
@@ -57,6 +61,8 @@ const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch;
   },
   runtime: {
     onMessage: { addListener: (fn: Listener): void => void listeners.push(fn) },
+    onInstalled: { addListener: (fn: () => void): void => void onInstalled.push(fn) },
+    onStartup: { addListener: (): void => {} },
     sendNativeMessage: (_host: string, msg: unknown): Promise<unknown> => {
       nativeCalls.push(msg);
       return native();
@@ -84,6 +90,17 @@ const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch;
     return { ok: true, json: async () => ({ ok: true }) };
   }
   fetchCalls.push({ url, init });
+  const list = /\/api\/(ignore|ineligible)$/.exec(url)?.[1];
+  if (list) {
+    if (!healthy) throw new Error("offline");
+    if (init?.method === "POST") {
+      const sent = JSON.parse(String(init.body)) as Record<string, string[]>;
+      files[list] = Object.fromEntries(
+        Object.entries(sent).map(([k, entries]) => [k, entries.filter(keeps)]),
+      );
+    }
+    return { ok: true, json: async () => files[list] };
+  }
   const key = url.includes("/api/open")
     ? "open"
     : url.includes("/api/status")
@@ -112,6 +129,8 @@ beforeEach(() => {
   nativeCalls.length = 0;
   openPages = [];
   reloads = 0;
+  keeps = () => true;
+  files = { ignore: { falsePositives: [] }, ineligible: { ineligible: [] } };
   for (const k of Object.keys(localStore)) delete localStore[k];
   for (const k of Object.keys(sessionStore)) delete sessionStore[k];
 });
@@ -343,6 +362,62 @@ describe("JAT_FP_UNREPORT", () => {
       falsePositives?: string[];
     };
     expect(body.falsePositives).toEqual([]);
+  });
+});
+
+describe("keeping the lists", () => {
+  const report = (path: string): Promise<unknown> =>
+    send("JAT_FP_REPORT", {
+      host: "example.com",
+      entry: `example.com${path}`,
+      url: `https://example.com${path}`,
+    });
+
+  it("gives a fresh install its lists back without a page visit", async () => {
+    files = {
+      ignore: { falsePositives: ["*.old.com"] },
+      ineligible: { ineligible: ["https://a.com/1"] },
+    };
+    for (const fn of onInstalled) fn();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(localStore["falsePositives"]).toEqual(["*.old.com"]);
+    expect(localStore["ineligibleUrls"]).toEqual(["https://a.com/1"]);
+  });
+
+  it("adds to the file from an empty browser, never replaces it", async () => {
+    files.ignore = { falsePositives: ["old.com"] };
+    await report("/a");
+    expect(files.ignore).toEqual({ falsePositives: ["example.com/a", "old.com"] });
+    expect(localStore["falsePositives"]).toEqual(["example.com/a", "old.com"]);
+  });
+
+  it("keeps offline changes, removals included, until the file has them", async () => {
+    await report("/a");
+    healthy = false;
+    native = async () => ({ ok: false });
+    await report("/b");
+    await send("JAT_FP_UNREPORT", { host: "example.com", entry: "example.com/a" });
+    expect(files.ignore).toEqual({ falsePositives: ["example.com/a"] });
+    healthy = true;
+    await report("/c");
+    expect(files.ignore).toEqual({ falsePositives: ["example.com/b", "example.com/c"] });
+    expect(localStore["falsePositives"]).toEqual(["example.com/b", "example.com/c"]);
+  });
+
+  it("saves again when an older server dropped a wildcard", async () => {
+    keeps = (entry) => !entry.includes("*");
+    await send("JAT_FP_REPORT", { host: "a.com", entry: "*.a.com", url: "https://a.com/x" });
+    expect(files.ignore).toEqual({ falsePositives: [] });
+    keeps = () => true;
+    await report("/b");
+    expect(files.ignore).toEqual({ falsePositives: ["*.a.com", "example.com/b"] });
+  });
+
+  it("lets a removed page be added again", async () => {
+    await report("/a");
+    await send("JAT_FP_UNREPORT", { host: "example.com", entry: "example.com/a" });
+    await report("/a");
+    expect(files.ignore).toEqual({ falsePositives: ["example.com/a"] });
   });
 });
 

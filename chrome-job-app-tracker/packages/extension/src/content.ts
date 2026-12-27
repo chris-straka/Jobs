@@ -1,9 +1,10 @@
+import { isDenied, siteEntry } from "@jat/shared/deny";
 import {
   APPLY_TEXT,
   cleanText,
   companyFromPage,
   entryForFalsePositive,
-  isDenied,
+  hasJobPosting,
   pickDescription,
   pickTitle,
   postingSignals,
@@ -208,6 +209,10 @@ export function readPosting(): Posting {
   );
   const div = largestDiv();
   if (div) candidates.push(div);
+  // A short posting on a page with no such markup is still on the page.
+  if (candidates.every((c) => cleanText(c.text) === "")) {
+    candidates.push({ source: "body", text: visibleText(document.body, true) });
+  }
   const og = document.querySelector("meta[property='og:title']")?.getAttribute("content") ?? "";
   const h1 =
     [...document.querySelectorAll("h1")]
@@ -218,13 +223,7 @@ export function readPosting(): Posting {
     title: pickTitle(h1, og, document.title),
     url: location.href,
     description: pickDescription(document.title, candidates),
-    company: companyFromPage(
-      [...document.querySelectorAll("script[type='application/ld+json']")].map(
-        (s) => s.textContent ?? "",
-      ),
-      document.title,
-      location.href,
-    ),
+    company: companyFromPage(jsonLd(), document.title, location.href),
     names: [
       document.querySelector("meta[property='og:site_name']")?.getAttribute("content") ?? "",
       ...document.title.split(/\s+[|\-–—]\s+/),
@@ -236,12 +235,16 @@ export function readPosting(): Posting {
   };
 }
 
-function hasApplyButton(): boolean {
-  for (const el of document.querySelectorAll("button, a, [role='button'], input[type='submit']")) {
-    const label = (el.textContent ?? (el as HTMLInputElement).value ?? "").trim();
-    if (label.length > 0 && label.length < 60 && APPLY_TEXT.test(label)) return true;
-  }
-  return false;
+function jsonLd(): string[] {
+  return [...document.querySelectorAll("script[type='application/ld+json']")].map(
+    (s) => s.textContent ?? "",
+  );
+}
+
+function controlLabels(): string[] {
+  return [...document.querySelectorAll("button, a, [role='button'], input[type='submit']")]
+    .map((el) => (el instanceof HTMLInputElement ? el.value : (el.textContent ?? "")).trim())
+    .filter((label) => label.length > 0 && label.length < 60);
 }
 
 const PILL_CSS = `
@@ -273,6 +276,9 @@ const PILL_CSS = `
   button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   button.main { font-weight: 650; color: #17202c; background: var(--accent); margin-right: 4px; }
   button.main:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+  button.pick { color: var(--fg); background: var(--hover); margin-right: 4px; }
+  button.pick:hover { background: color-mix(in srgb, var(--accent) 24%, var(--hover)); }
+  button[data-act=site] { display: block; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
   button[data-act=x] { padding: 7px; }
   button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
   span { padding: 0 8px; }
@@ -341,6 +347,66 @@ function markAppliedAction(): void {
     });
 }
 
+/** "False positive" asks how far to go: one page, or the site it is on. */
+function muteChoice(): void {
+  const page = entryForFalsePositive(location.href, location.hostname);
+  const site = siteEntry(location.hostname);
+  showPill(
+    `<span>Never ask on</span>` +
+      `<button class="pick" data-act="page">This page</button>` +
+      `<button class="pick" data-act="site"></button>` +
+      CLOSE,
+    {
+      page: () => mute(page),
+      site: () => mute(site),
+      x: () => reminderPill(pillMode),
+    },
+  );
+  // textContent, never HTML: the name comes from the page's address.
+  const button = document
+    .getElementById(PILL_ID)
+    ?.shadowRoot?.querySelector<HTMLElement>("[data-act='site']");
+  if (button) {
+    button.textContent = `All of ${location.hostname.replace(/^www\./, "")}`;
+    button.title = button.textContent;
+  }
+}
+
+function mute(entry: string | null): void {
+  const where = { host: location.hostname, entry, url: location.href };
+  void chrome.runtime.sendMessage({ type: "JAT_FP_REPORT", ...where }).then((r: unknown) => {
+    // A tracked posting can never be a false positive: the report is
+    // refused, and the pill says what it is instead of vanishing.
+    if ((r as { ok?: boolean } | null)?.ok !== true) {
+      showPill(`<span>Already saved ✓</span>${CLOSE}`, { x: removePill });
+      return;
+    }
+    showPill(
+      `<span>Added to the <a href="#" data-act="dash">List</a> ✓</span>` +
+        `<button data-act="undo">Undo</button>` +
+        CLOSE,
+      {
+        dash: () => {
+          void chrome.runtime.sendMessage({ type: "JAT_OPEN_DASHBOARD" }).catch(() => {});
+        },
+        undo: () => {
+          clearConfirmTimer();
+          void chrome.runtime
+            .sendMessage({ type: "JAT_FP_UNREPORT", ...where })
+            .then((u: unknown) => {
+              if ((u as { ok?: boolean } | null)?.ok === true) reminderPill(pillMode);
+            });
+        },
+        x: () => {
+          clearConfirmTimer();
+          removePill();
+        },
+      },
+    );
+    armConfirmTimer();
+  });
+}
+
 /**
  * Tracked but not yet applied: False positive gives way to Mark applied.
  * Tracked and applied: neither — just Open and dismiss. Ruled-out
@@ -366,7 +432,7 @@ function reminderPill(mode: PillMode): void {
     // the exact text its verdict used. The pill stays up — only False
     // positive and ✕ dismiss it.
     open: () => {
-      const posting = cachedPosting ?? readPosting();
+      const posting = currentPosting();
       void chrome.runtime
         .sendMessage({
           type: "JAT_OPEN",
@@ -381,58 +447,7 @@ function reminderPill(mode: PillMode): void {
         .catch(() => {});
     },
     mark: markAppliedAction,
-    no: () => {
-      // Path-scoped mute: reporting `…/dashboard/` stores
-      // `host/dashboard`, which never covers `host/jobs/…`.
-      const entry = entryForFalsePositive(location.href, location.hostname);
-      void chrome.runtime
-        .sendMessage({
-          type: "JAT_FP_REPORT",
-          host: location.hostname,
-          entry,
-          url: location.href,
-        })
-        .then((r: unknown) => {
-          // A tracked posting can never be a false positive: the report is
-          // refused, and the pill says what it is instead of vanishing.
-          if ((r as { ok?: boolean } | null)?.ok === true) {
-            showPill(
-              `<span>Added to the <a href="#" data-act="dash">List</a> ✓</span>` +
-                `<button data-act="undo">Undo</button>` +
-                CLOSE,
-              {
-                dash: () => {
-                  void chrome.runtime.sendMessage({ type: "JAT_OPEN_DASHBOARD" }).catch(() => {});
-                },
-                undo: () => {
-                  clearConfirmTimer();
-                  void chrome.runtime
-                    .sendMessage({
-                      type: "JAT_FP_UNREPORT",
-                      host: location.hostname,
-                      entry,
-                      url: location.href,
-                    })
-                    .then((u: unknown) => {
-                      if ((u as { ok?: boolean } | null)?.ok === true) {
-                        reminderPill(pillMode);
-                      }
-                    });
-                },
-                x: () => {
-                  clearConfirmTimer();
-                  removePill();
-                },
-              },
-            );
-            armConfirmTimer();
-          } else {
-            showPill(`<span>Already saved ✓</span>${CLOSE}`, {
-              x: removePill,
-            });
-          }
-        });
-    },
+    no: muteChoice,
     inelig: () => {
       void chrome.runtime
         .sendMessage({ type: "JAT_INELIGIBLE_MARK", url: location.href })
@@ -538,13 +553,24 @@ function watchApplyClicks(): void {
   );
 }
 
-// Kept dependency-free (no shared imports) so the content bundle stays tiny.
+// Only `@jat/shared/deny` is shared: the full package brings Zod along.
 let cachedPosting: Posting | null = null;
+
+/**
+ * The verdict-time posting, unless the page has since filled in: a job's
+ * address and title can settle the verdict before its text has loaded.
+ */
+function currentPosting(): Posting {
+  const now = readPosting();
+  const longer = now.description.length > (cachedPosting?.description.length ?? -1);
+  if (cachedPosting?.url !== now.url || longer) cachedPosting = now;
+  return cachedPosting;
+}
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // The verdict-time posting: the pill and the popup then always agree.
   if (msg?.type === "JAT_GET_POSTING") {
-    sendResponse({ ok: true, posting: cachedPosting ?? readPosting() });
+    sendResponse({ ok: true, posting: currentPosting() });
   }
 });
 
@@ -585,9 +611,11 @@ void (async () => {
   const posting = readPosting();
   cachedPosting = posting;
   const verdict = postingSignals({
-    hasApplyButton: hasApplyButton(),
-    descriptionLength: posting.description.length,
+    hasJobData: hasJobPosting(jsonLd()),
+    labels: controlLabels(),
+    url: posting.url,
     title: posting.title,
+    description: posting.description,
   });
   if (verdict.isPosting) {
     try {

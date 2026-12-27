@@ -1,12 +1,18 @@
+import { normalizeFalsePositiveEntry } from "@jat/shared/deny";
+
 export interface PageCandidate {
   source: string;
   text: string;
 }
 
 export interface PostingSignals {
-  hasApplyButton: boolean;
-  descriptionLength: number;
+  /** The page carries JobPosting data, the kind search engines read. */
+  hasJobData: boolean;
+  /** Labels of the page's buttons and links. */
+  labels: string[];
+  url: string;
   title: string;
+  description: string;
 }
 
 export interface SignalResult {
@@ -83,128 +89,98 @@ export function dropJunkLines(text: string): string {
 export const APPLY_TEXT = /\bapply\b|submit.*application/i;
 
 /**
- * Heuristic page classifier. Each signal is weak alone (your old extension
- * proved that) — a page counts as a posting on an apply button plus
- * substance, or on any two signals agreeing.
- *
- * @param s observable page signals
- * @returns verdict plus the reasons, so false positives stay debuggable
+ * Labels that apply for a job. Narrower than {@link APPLY_TEXT}, which only
+ * watches clicks on postings already saved: here "Apply filters", "Apply
+ * coupon" and "How to apply" must not count.
  */
-export function postingSignals(s: PostingSignals): SignalResult {
-  const reasons: string[] = [];
-  if (s.hasApplyButton) reasons.push("apply button");
-  if (s.descriptionLength >= 800) reasons.push("long description");
-  if (/job|career|hiring|posting|engineer|analyst|developer/i.test(s.title))
-    reasons.push("posting-like title");
-  const isPosting = (s.hasApplyButton && s.descriptionLength >= 200) || reasons.length >= 2;
-  return { isPosting, reasons };
-}
+const APPLY_LABEL =
+  /^(easy |quick |1-click )?apply( (now|here|today|online|directly|externally|manually|(for|to) (this|the|our) .*|(with|on|via|at|through) .*))?\W*$|^(submit|start|begin|continue) (your |an |my |the )?(job )?application\W*$|^i'?m interested\W*$/i;
 
-/** Aggregators never get the pill — hiring.cafe links out, it isn't a posting. */
-const BUILT_IN_DENIED = /(hiring\.cafe|hiringcafe\.com)$/;
+/** Hosts that carry nothing but job postings and their application forms. */
+const JOB_HOST =
+  /^(jobs?|careers?|apply|recruiting|boards|job-boards)\.|\.?(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|jobvite\.com|pinpointhq\.com|myworkdayjobs\.com|breezy\.hr|recruitee\.com|teamtailor\.com|applytojob\.com|bamboohr\.com|icims\.com|paylocity\.com|taleo\.net)$/;
+const JOB_PATH =
+  /\/(jobs?|careers?|vacanc(y|ies)|openings?|positions?|postings?|viewjob|join-us|work-with-us|(job|career|vacancy)[-_]?(listing|posting|detail|opening|description|offer|view|ad)s?|careers?[-_][^/]+)(\/|\.|$)/;
+/** Writing about jobs, filed under a jobs-like address. */
+const ARTICLE_PATH =
+  /\/(blog|news|articles?|stories|guides?|docs?|wiki|forums?|questions?|advice)\//;
 
-/**
- * Mirror of `normalizeFalsePositiveEntry` in `@jat/shared` (`urls.ts` is
- * the canonical copy): this file stays shared-free so the content bundle
- * stays tiny. Keep the two in sync — a bare host mutes the whole host,
- * `host/path` mutes only that path and its children.
- */
-export function normalizeFalsePositiveEntry(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  let t = raw.trim();
-  if (!t || /\s/.test(t)) return null;
-  const scheme = t.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/(.*)$/);
-  if (scheme) {
-    if (!/^https?$/i.test(scheme[1])) return null;
-    t = scheme[2];
-  }
-  const hostEnd = t.search(/[/?#]/);
-  let host = (hostEnd === -1 ? t : t.slice(0, hostEnd)).toLowerCase().replace(/\.$/, "");
-  const colon = host.indexOf(":");
-  if (colon !== -1) host = host.slice(0, colon);
-  if (!host || /[%/:]/.test(host) || !/^[a-z0-9.-]+$/.test(host)) return null;
-  let entryPath = hostEnd === -1 ? "" : t.slice(hostEnd);
-  const pathEnd = entryPath.search(/[?#]/);
-  if (pathEnd !== -1) entryPath = entryPath.slice(0, pathEnd);
-  entryPath = entryPath.toLowerCase().replace(/\/+$/, "");
-  if (!entryPath) return host;
-  if (!entryPath.startsWith("/")) entryPath = `/${entryPath}`;
-  return `${host}${entryPath}`;
-}
+const ROLE_TITLE =
+  /\b(jobs?|careers?|hiring|vacancy|posting|intern(ship)?|co-?op|engineer|developer|programmer|analyst|designer|manager|scientist|specialist|consultant|architect|administrator|coordinator|technician|devops|sre)s?\b/i;
 
-function splitEntry(entry: string): { host: string; path: string | null } {
-  const slash = entry.indexOf("/");
-  if (slash === -1) return { host: entry, path: null };
-  return { host: entry.slice(0, slash), path: entry.slice(slash) };
-}
+/** Things postings say and discussions of jobs mostly don't. */
+const POSTING_PHRASES = [
+  /\b(key |your |main )?responsibilities\b/i,
+  /\b(minimum|preferred|required|basic) (qualifications|skills|experience)\b|\bqualifications\s*(:|\n)/i,
+  /\brequirements\s*(:|\n)/i,
+  /\bwhat (you'?ll|you will) (do|bring|need|be doing)\b/i,
+  /\babout (the|this) (role|job|position|opportunity)\b/i,
+  /\b(we'?re|we are|is|are) (currently )?(hiring|looking for|seeking|recruiting)\b/i,
+  /\b(job|employment) type\b|\b(full|part)[- ]time (position|role|job|permanent|contract)\b/i,
+  /\b(salary|pay|compensation) range\b|\bcompetitive salary\b/i,
+  /\bequal[- ]opportunity employer\b|\breasonable accommodations?\b/i,
+  /\b(send|email|submit) (us )?(your|a) (cv|resume|résumé|cover letter)\b/i,
+  /\b(ideal|successful) candidate\b|\bonly (shortlisted|selected) (candidates|applicants)\b/i,
+  /\b(reports?|reporting) to\b.{0,60}\b(manager|director|lead|head|vp|cto)\b/i,
+];
 
-function normalizePath(p: string): string {
-  const clean = p.toLowerCase().replace(/\/+$/, "");
-  return clean.startsWith("/") ? clean || "/" : `/${clean}`;
-}
-
-/** Whether one entry covers this host+path (segment-boundary prefix). */
-function entryCovers(host: string, path: string, rawEntry: string): boolean {
-  const entry = normalizeFalsePositiveEntry(rawEntry);
-  if (!entry) return false;
-  const { host: eHost, path: ePath } = splitEntry(entry);
-  if (host !== eHost) return false;
-  if (ePath === null) return true;
-  return path === ePath || path.startsWith(`${ePath}/`);
-}
-
-/**
- * @param host hostname, e.g. from `new URL(url).hostname` (case-insensitive)
- * @param denyList entries the user flagged via "False positive" (bare
- * hosts mute the whole host, `host/path` entries only that subtree)
- * @param path current pathname — defaults to `/`, which only bare-host
- * entries cover
- * @returns true when the pill must stay hidden here
- */
-export function isDenied(host: string, denyList: string[], path = "/"): boolean {
-  const h = host.toLowerCase();
-  if (BUILT_IN_DENIED.test(h)) return true;
-  const p = normalizePath(path);
-  return denyList.some((d) => entryCovers(h, p, d));
-}
-
-/**
- * URL form of {@link isDenied}: parses the page URL, then matches entries.
- * Unparseable and non-http(s) URLs are never denied.
- */
-export function isDeniedUrl(rawUrl: string, denyList: string[]): boolean {
+/** Whether the address itself says "job posting". */
+export function isJobUrl(rawUrl: string): boolean {
   let url: URL;
   try {
     url = new URL(rawUrl);
   } catch {
     return false;
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  return isDenied(url.hostname, denyList, url.pathname);
+  const path = url.pathname.toLowerCase();
+  if (ARTICLE_PATH.test(path)) return false;
+  return JOB_HOST.test(url.hostname.toLowerCase()) || JOB_PATH.test(path);
 }
 
 /**
- * The entry a "False positive" report stores for this page: host+path, so
- * muting `…/dashboard/` never mutes `…/jobs/…` on the same host. Root
- * pages collapse to the bare host (whole-host mute, as before).
+ * Whether this page is a job posting. The page's own JobPosting data
+ * settles it; otherwise two different signs have to agree, because each one
+ * alone turns up elsewhere (a docs page titled "Developer guide", a filter
+ * panel's Apply button). Length is not a sign: real postings can be three
+ * lines long, and forum threads can go on forever.
+ *
+ * @returns verdict plus the reasons, so false positives stay debuggable
+ */
+export function postingSignals(s: PostingSignals): SignalResult {
+  if (s.hasJobData) return { isPosting: true, reasons: ["job data"] };
+  const reasons: string[] = [];
+  if (s.labels.some((l) => APPLY_LABEL.test(cleanText(l)))) reasons.push("apply button");
+  if (isJobUrl(s.url)) reasons.push("job address");
+  if (ROLE_TITLE.test(s.title)) reasons.push("posting-like title");
+  if (POSTING_PHRASES.filter((re) => re.test(s.description)).length >= 2)
+    reasons.push("posting wording");
+  return { isPosting: reasons.length >= 2, reasons };
+}
+
+/**
+ * The entry a "This page" mute stores: host+path, so muting `…/dashboard/`
+ * never mutes `…/jobs/…` on the same host. Root pages collapse to the bare
+ * host.
  */
 export function entryForFalsePositive(rawUrl: string, fallbackHost: string): string | null {
   return normalizeFalsePositiveEntry(rawUrl) ?? normalizeFalsePositiveEntry(fallbackHost);
 }
 
 /**
- * Pure pick: longest substantial candidate wins, title as fallback.
+ * Pure pick: the longest candidate wins, title as fallback. A short one
+ * still counts when it says more than the title does, because some real
+ * postings are only a few lines.
  *
  * @param title `document.title`, used when no candidate is substantial
  * @param candidates raw text grabs with their source selector
  * @returns posting text, one line per paragraph or bullet (or the title)
  */
 export function pickDescription(title: string, candidates: PageCandidate[]): string {
-  const texts = candidates
+  const fallback = cleanText(title);
+  const longest = candidates
     .map((c) => dropJunkLines(c.text))
-    .filter((t) => t.length >= 200)
-    .sort((a, b) => b.length - a.length);
-  return texts[0] ?? cleanText(title);
+    .sort((a, b) => b.length - a.length)[0];
+  return longest !== undefined && longest.length > fallback.length + 40 ? longest : fallback;
 }
 
 const ROLE_WORDS =
@@ -309,24 +285,26 @@ function cleanName(raw: unknown): string {
   return typeof raw === "string" ? cleanText(raw.replace(/["\\]/g, "")).slice(0, 80) : "";
 }
 
-/** The first JobPosting's employer anywhere in a parsed JSON-LD tree. */
-function hiringOrg(node: unknown): string {
-  if (Array.isArray(node)) {
-    for (const n of node) {
-      const name = hiringOrg(n);
-      if (name) return name;
-    }
-    return "";
-  }
-  if (typeof node !== "object" || node === null) return "";
+/** Every JobPosting anywhere in a parsed JSON-LD tree. */
+function jobPostings(node: unknown): Record<string, unknown>[] {
+  if (Array.isArray(node)) return node.flatMap(jobPostings);
+  if (typeof node !== "object" || node === null) return [];
   const o = node as Record<string, unknown>;
-  if ([o["@type"]].flat().includes("JobPosting")) {
-    const org = o.hiringOrganization;
-    return cleanName(
-      typeof org === "object" && org !== null ? (org as Record<string, unknown>).name : org,
-    );
-  }
-  return hiringOrg(o["@graph"]);
+  return [o["@type"]].flat().includes("JobPosting") ? [o] : jobPostings(o["@graph"]);
+}
+
+function parseJobPostings(jsonLd: string[]): Record<string, unknown>[] {
+  return jsonLd.flatMap((raw) => {
+    try {
+      return jobPostings(JSON.parse(raw));
+    } catch {
+      return []; // malformed block — the others may still be fine
+    }
+  });
+}
+
+export function hasJobPosting(jsonLd: string[]): boolean {
+  return parseJobPostings(jsonLd).length > 0;
 }
 
 /**
@@ -335,13 +313,11 @@ function hiringOrg(node: unknown): string {
  * page doesn't say.
  */
 export function companyFromPage(jsonLd: string[], docTitle: string, url: string): string {
-  for (const raw of jsonLd) {
-    try {
-      const name = hiringOrg(JSON.parse(raw));
-      if (name) return name;
-    } catch {
-      // malformed block — try the next
-    }
+  for (const { hiringOrganization: org } of parseJobPostings(jsonLd)) {
+    const name = cleanName(
+      typeof org === "object" && org !== null ? (org as Record<string, unknown>).name : org,
+    );
+    if (name) return name;
   }
   if (/^https:\/\/([a-z]+\.)?linkedin\.com\/jobs\/view\//i.test(url)) {
     const segs = docTitle.split(" | ").map(cleanName);

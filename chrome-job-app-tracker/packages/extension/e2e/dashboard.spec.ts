@@ -56,7 +56,7 @@ test("dashboard lists, adds, and removes false-positive hosts", async ({ page })
     expect(afterMigrate["fpHosts"]).toBeUndefined();
 
     // Remove drops the row and the stored host.
-    await page.locator('#fp-list li:has(span:text-is("example.com")) button').click();
+    await page.locator('#fp-list li[data-entry="example.com"] button').click();
     await expect(page.locator("#fp-list li")).toHaveCount(2);
     const afterRm = await page.evaluate(
       () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},
@@ -64,32 +64,40 @@ test("dashboard lists, adds, and removes false-positive hosts", async ({ page })
     expect(afterRm["falsePositives"]).toEqual(["jobs.example.org", "reported.example.com"]);
 
     // The URL input adds host+path, scoped to that subtree.
-    await page.locator("#add-url").fill("https://jobs.example.com/post/123?utm_source=x");
-    await page.locator("#add-form button[type='submit']").click();
+    await page.locator("#fp-input").fill("https://jobs.example.com/post/123?utm_source=x");
+    await page.locator("#fp-form button[type='submit']").click();
     await expect(page.locator("#fp-list li")).toHaveCount(3);
     await expect(page.locator("#fp-count")).toHaveText("3");
     await expect(page.locator("#fp-list")).toContainText("jobs.example.com/post/123");
 
-    // The host input normalizes and stores a bare host.
-    await page.locator("#add-host").fill("  New-Site.com ");
-    await page.locator("#add-form button[type='submit']").click();
+    // A bare site normalizes, and each row says how far it reaches.
+    await page.locator("#fp-input").fill("  New-Site.com ");
+    await page.locator("#fp-form button[type='submit']").click();
     await expect(page.locator("#fp-list li")).toHaveCount(4);
     const afterAdd = await page.evaluate(
       () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},
     );
     expect(afterAdd["falsePositives"]).toContain("new-site.com");
+    await expect(page.locator('#fp-list li[data-entry="new-site.com"]')).toContainText(
+      "Whole site",
+    );
+    await expect(
+      page.locator('#fp-list li[data-entry="jobs.example.com/post/123"] .scope'),
+    ).toHaveText("Page");
+    // With no server the page says where the change is, and loses nothing.
+    await expect(page.locator("#offline")).toBeVisible();
 
     // Duplicates don't double-add; garbage and empty submits show an error.
-    await page.locator("#add-host").fill("new-site.com");
-    await page.locator("#add-form button[type='submit']").click();
+    await page.locator("#fp-input").fill("new-site.com");
+    await page.locator("#fp-form button[type='submit']").click();
     await expect(page.locator("#fp-list li")).toHaveCount(4);
-    await page.locator("#add-url").fill("not a url!!");
-    await page.locator("#add-form button[type='submit']").click();
-    await expect(page.locator("#form-error")).toBeVisible();
+    await page.locator("#fp-input").fill("not a url!!");
+    await page.locator("#fp-form button[type='submit']").click();
+    await expect(page.locator("#fp-error")).toBeVisible();
     await expect(page.locator("#fp-list li")).toHaveCount(4);
-    await page.locator("#add-url").fill("");
-    await page.locator("#add-form button[type='submit']").click();
-    await expect(page.locator("#form-error")).toBeVisible();
+    await page.locator("#fp-input").fill("");
+    await page.locator("#fp-form button[type='submit']").click();
+    await expect(page.locator("#fp-error")).toBeVisible();
     await expect(page.locator("#fp-list li")).toHaveCount(4);
   } finally {
     site.close();
@@ -137,25 +145,25 @@ test("dashboard adds and removes ineligible posting URLs", async ({ page }) => {
     await expect(page.locator("#in-empty")).toBeVisible();
 
     // The URL input canonicalizes before storing.
-    await page.locator("#in-url").fill("https://www.example.com/jobs/1?utm_source=x");
+    await page.locator("#in-input").fill("https://www.example.com/jobs/1?utm_source=x");
     await page.locator("#in-form button[type='submit']").click();
     await expect(page.locator("#in-list li")).toHaveCount(1);
     await expect(page.locator("#in-count")).toHaveText("1");
-    await expect(page.locator("#in-list")).toContainText("https://example.com/jobs/1");
+    await expect(page.locator("#in-list")).toContainText("example.com/jobs/1");
     const afterAdd = await page.evaluate(
       () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},
     );
     expect(afterAdd["ineligibleUrls"]).toEqual(["https://example.com/jobs/1"]);
 
     // Duplicates don't double-add; garbage and empty submits show an error.
-    await page.locator("#in-url").fill("https://example.com/jobs/1");
+    await page.locator("#in-input").fill("https://example.com/jobs/1");
     await page.locator("#in-form button[type='submit']").click();
     await expect(page.locator("#in-list li")).toHaveCount(1);
-    await page.locator("#in-url").fill("not a url!!");
+    await page.locator("#in-input").fill("not a url!!");
     await page.locator("#in-form button[type='submit']").click();
     await expect(page.locator("#in-error")).toBeVisible();
     await expect(page.locator("#in-list li")).toHaveCount(1);
-    await page.locator("#in-url").fill("");
+    await page.locator("#in-input").fill("");
     await page.locator("#in-form button[type='submit']").click();
     await expect(page.locator("#in-error")).toBeVisible();
     await expect(page.locator("#in-list li")).toHaveCount(1);
@@ -221,7 +229,7 @@ test("remove reaches the file and stays removed with a live server", async ({ pa
   try {
     await page.goto(`${site.url}/dashboard.html`);
     await expect(page.locator("#fp-list li")).toHaveCount(1);
-    await page.locator('#fp-list li:has(span:text-is("example.com")) button').click();
+    await page.locator('#fp-list li[data-entry="example.com"] button').click();
     // The row stays gone: re-healing from the file must not resurrect it.
     await expect(page.locator("#fp-list li")).toHaveCount(0);
     await expect(page.locator("#fp-empty")).toBeVisible();

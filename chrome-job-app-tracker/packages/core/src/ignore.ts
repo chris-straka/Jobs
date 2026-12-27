@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   FalsePositives,
   normalizeFalsePositiveEntries,
   normalizeFalsePositiveEntry,
 } from "@jat/shared";
+import { writeFileSafely } from "./write.js";
 
 const IGNORE_DIR = ".jat";
 const IGNORE_FILE = "ignore.json";
@@ -71,6 +72,5 @@ export function readFalsePositives(root: string): FalsePositives {
 }
 
 export function writeFalsePositives(root: string, list: FalsePositives): void {
-  mkdirSync(path.join(root, IGNORE_DIR), { recursive: true });
-  writeFileSync(ignorePath(root), `${JSON.stringify(normalizeFalsePositives(list), null, 2)}\n`);
+  writeFileSafely(ignorePath(root), `${JSON.stringify(normalizeFalsePositives(list), null, 2)}\n`);
 }

@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { IneligibleList, normalizeIneligibleUrls } from "@jat/shared";
+import { writeFileSafely } from "./write.js";
 
 const INELIGIBLE_DIR = ".jat";
 const INELIGIBLE_FILE = "ineligible.json";
@@ -40,6 +41,5 @@ export function readIneligible(root: string): IneligibleList {
 }
 
 export function writeIneligible(root: string, list: IneligibleList): void {
-  mkdirSync(path.join(root, INELIGIBLE_DIR), { recursive: true });
-  writeFileSync(ineligiblePath(root), `${JSON.stringify(normalizeIneligible(list), null, 2)}\n`);
+  writeFileSafely(ineligiblePath(root), `${JSON.stringify(normalizeIneligible(list), null, 2)}\n`);
 }

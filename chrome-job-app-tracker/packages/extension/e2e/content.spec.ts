@@ -114,8 +114,14 @@ test("content script extracts the posting from the real bundle", async ({ page }
     await expect(page.locator("#jat-pill button[data-act='no']")).toHaveText("False positive");
     await expect(page.locator("#jat-pill")).not.toContainText("Save this job?");
 
-    // "False positive" swaps the pill for a mute confirm and records this page.
+    // "False positive" asks how far to go; dismissing that changes nothing.
     await page.locator("#jat-pill button[data-act='no']").click();
+    await expect(page.locator("#jat-pill button[data-act='site']")).toHaveText("All of 127.0.0.1");
+    await page.locator("#jat-pill button[data-act='x']").click();
+    await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Save");
+    // "This page" confirms and records only this page.
+    await page.locator("#jat-pill button[data-act='no']").click();
+    await page.locator("#jat-pill button[data-act='page']").click();
     await expect(page.locator("#jat-pill")).toContainText("Added to the");
     await expect(page.locator("#jat-pill button[data-act='undo']")).toBeVisible();
     const store = await page.evaluate(
@@ -134,10 +140,15 @@ test("content script extracts the posting from the real bundle", async ({ page }
       () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},
     );
     expect(afterUndo["falsePositives"] ?? []).not.toContain("127.0.0.1/e2e/fixture-job.html");
-    // Reporting again re-arms the confirm, which dismisses itself: the
-    // toast is a receipt, not a workspace.
+    // The whole site this time. The confirm dismisses itself: the toast is
+    // a receipt, not a workspace.
     await page.locator("#jat-pill button[data-act='no']").click();
+    await page.locator("#jat-pill button[data-act='site']").click();
     await expect(page.locator("#jat-pill")).toContainText("Added to the");
+    const wholeSite = await page.evaluate(
+      () => (window as unknown as { __jatStore?: Record<string, unknown> }).__jatStore ?? {},
+    );
+    expect(wholeSite["falsePositives"]).toEqual(["127.0.0.1"]);
     await expect(page.locator("#jat-pill")).toBeHidden({ timeout: 15000 });
   } finally {
     site.close();
@@ -355,10 +366,46 @@ test("false-positive on a tracked posting is refused, not recorded", async ({ pa
     await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
 
     await page.locator("#jat-pill button[data-act='no']").click();
+    await page.locator("#jat-pill button[data-act='page']").click();
     // The pill stays and says what it is instead of vanishing.
     await expect(page.locator("#jat-pill")).toContainText("Already saved");
     await expect(page.locator("#jat-pill")).toHaveCount(1);
   } finally {
     site.close();
   }
+});
+
+test("a three-line posting gets the bar, a long discussion doesn't", async ({ page }) => {
+  await bootPill(page, { tracked: false, applied: false });
+  const visit = async (url: string, title: string, body: string): Promise<void> => {
+    await page.route("**/*", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><title>${title}</title><body>${body}</body>`,
+      }),
+    );
+    await page.goto(url);
+    await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
+  };
+
+  const short = "Small shop in Springfield needs a hand with its website, two days a week.";
+  await visit(
+    "https://acme.test/hello",
+    "Junior Developer",
+    `<div>${short}</div><button>Apply</button>`,
+  );
+  await page.locator("#jat-pill button[data-act='open']").click();
+  const open = (await page.evaluate(
+    () => (window as unknown as { __jatLastOpen?: unknown }).__jatLastOpen,
+  )) as { posting?: { description?: string } };
+  expect(open.posting?.description).toContain(short);
+
+  const talk = "The job market for a software engineer is rough and the salary is low. ".repeat(60);
+  await visit(
+    "https://forum.test/t/get_a_job/1",
+    "How do I get a job as an engineer?",
+    `<main>${talk}</main><a href="#">Reply</a>`,
+  );
+  await page.waitForTimeout(500);
+  await expect(page.locator("#jat-pill")).toHaveCount(0);
 });

@@ -2,18 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>ja — false positives</title>
+    <meta name="viewport" content="width=device-width" />
+    <title>ja: Skipped pages</title>
     <style>
+      /* Amber and navy, as in the popup. */
       :root {
         color-scheme: light dark;
         --bg: #fff;
         --fg: #17202c;
         --muted: #667080;
-        --field: #fff;
         --panel: #f3f4f6;
+        --hover: #e9ebef;
         --border: #dfe2e7;
-        --btn: #f3f4f6;
-        --btn-border: #dfe2e7;
         --accent: #f0a020;
         --accent-fg: #17202c;
         --bad: #c9303c;
@@ -23,202 +23,264 @@
           --bg: #171b21;
           --fg: #edf0f4;
           --muted: #96a0ae;
-          --field: #20262e;
           --panel: #20262e;
+          --hover: #2a313b;
           --border: #313945;
-          --btn: #2a313b;
-          --btn-border: #313945;
           --accent: #f5ac33;
-          --accent-fg: #17202c;
           --bad: #ff7b81;
         }
       }
+      [hidden] {
+        display: none !important;
+      }
+      * {
+        box-sizing: border-box;
+      }
       body {
-        max-width: 720px;
+        max-width: 640px;
         margin: 0 auto;
-        padding: 28px 20px;
+        padding: 56px 24px 80px;
         font:
           14px/1.5 system-ui,
           sans-serif;
         background: var(--bg);
         color: var(--fg);
       }
-      h2 {
-        font-size: 14px;
-        margin: 0 0 2px;
-      }
-      .sub {
-        color: var(--muted);
-        font-size: 13px;
-        margin: 0 0 12px;
-      }
-      /* Heading left, add form right, one row; stacked on narrow screens. */
-      .sec-head {
+      h1 {
         display: flex;
         align-items: center;
-        justify-content: space-between;
         gap: 12px;
-        margin-bottom: 12px;
-        min-height: 40px;
+        margin: 0 0 40px;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.015em;
       }
-      .sec-head h2 {
-        white-space: nowrap;
-      }
-      #add-form,
-      #in-form {
-        display: grid;
-        gap: 8px;
-        margin-bottom: 0;
-      }
-      #add-form {
-        grid-template-columns: 1fr 1fr auto;
-      }
-      #in-form {
-        grid-template-columns: 1fr auto;
-      }
-      #add-form button,
-      #in-form button {
-        white-space: nowrap;
+      h1 img {
+        width: 32px;
+        height: 32px;
       }
       section + section {
-        margin-top: 28px;
+        margin-top: 48px;
       }
-      @media (max-width: 560px) {
-        .sec-head {
-          flex-direction: column;
-          align-items: stretch;
-        }
-        #add-form,
-        #in-form {
-          grid-template-columns: 1fr;
-        }
+      h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 650;
+      }
+      .count {
+        margin-left: 4px;
+        color: var(--muted);
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+      }
+      p {
+        margin: 2px 0 14px;
+        color: var(--muted);
+        text-wrap: pretty;
+      }
+      form {
+        display: flex;
+        gap: 8px;
       }
       input {
+        flex: 1;
+        min-width: 0;
+        padding: 9px 13px;
         font: inherit;
-        background: var(--field);
         color: var(--fg);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 7px 10px;
-        transition:
-          border-color 0.15s ease,
-          box-shadow 0.15s ease;
+        background: var(--panel);
+        border: 1px solid transparent;
+        border-radius: 10px;
+        transition: border-color 0.15s ease;
+      }
+      input::placeholder {
+        color: var(--muted);
       }
       input:focus {
         outline: none;
         border-color: var(--accent);
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+      }
+      input[aria-invalid="true"] {
+        border-color: var(--bad);
       }
       button {
         font: inherit;
-        background: var(--btn);
-        color: var(--fg);
-        border: 1px solid var(--btn-border);
-        border-radius: 8px;
-        padding: 7px 14px;
+        border: 0;
         cursor: pointer;
-        transition:
-          background-color 0.15s ease,
-          filter 0.15s ease;
+        transition: background-color 0.15s ease;
       }
-      button:hover {
-        filter: brightness(1.06);
-      }
-      button:active {
-        filter: brightness(0.95);
+      :is(button, summary):focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
       button.primary {
-        background: var(--accent);
-        border-color: transparent;
-        color: var(--accent-fg);
+        padding: 9px 18px;
         font-weight: 600;
-      }
-      ul {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        border: 1px solid var(--border);
+        color: var(--accent-fg);
+        background: var(--accent);
         border-radius: 10px;
-        overflow: hidden;
       }
-      ul:empty {
-        display: none;
+      button.primary:hover {
+        background: color-mix(in srgb, var(--accent) 88%, #fff);
       }
-      li {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        gap: 8px;
-        align-items: center;
-        padding: 9px 12px;
-        background: var(--field);
-      }
-      li + li {
-        border-top: 1px solid var(--border);
-      }
-      li span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      li button {
-        padding: 3px 12px;
-        font-size: 12px;
+      .error {
+        margin: 8px 0 0;
         color: var(--bad);
-      }
-      .empty-note {
-        background: var(--panel);
-        border: 1px dashed var(--btn-border);
-        border-radius: 10px;
-        padding: 16px;
-        text-align: center;
-        color: var(--muted);
         font-size: 13px;
       }
-      #form-error,
-      #in-error {
+      ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .rows {
+        margin-top: 12px;
+      }
+      .rows li {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding-left: 13px;
+        border-radius: 10px;
+      }
+      .rows li + li {
+        background: linear-gradient(var(--border), var(--border)) top / calc(100% - 26px) 1px
+          no-repeat;
+      }
+      .rows li:hover + li {
+        background: none;
+      }
+      .rows li:is(:hover, :focus-within) {
+        background: var(--panel);
+      }
+      .entry {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .site {
+        font-weight: 550;
+      }
+      .rest,
+      .scope {
+        color: var(--muted);
+      }
+      .scope {
+        flex: none;
+        font-size: 12.5px;
+      }
+      .remove {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 32px;
+        height: 32px;
+        margin-right: 6px;
+        color: var(--muted);
+        background: none;
+        border-radius: 8px;
+      }
+      .remove:hover {
         color: var(--bad);
-        font-size: 12px;
-        margin: -8px 0 12px;
+        background: var(--hover);
+      }
+      .remove svg {
+        width: 15px;
+        height: 15px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+      }
+      .empty {
+        margin: 14px 0 0 13px;
+      }
+      details {
+        margin-top: 14px;
+        padding-left: 13px;
+        color: var(--muted);
+      }
+      summary {
+        width: fit-content;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      summary:hover {
+        color: var(--fg);
+      }
+      #builtin-list {
+        columns: 2;
+        margin-top: 10px;
+        line-height: 1.8;
+      }
+      #offline {
+        margin: -20px 0 32px;
+        padding: 10px 13px;
+        color: var(--fg);
+        background: var(--panel);
+        border-radius: 10px;
+      }
+      @media (max-width: 480px) {
+        body {
+          padding-top: 28px;
+        }
+        #builtin-list {
+          columns: 1;
+        }
       }
       @media (prefers-reduced-motion: reduce) {
-        *,
-        *::before,
-        *::after {
-          animation: none !important;
+        * {
           transition: none !important;
         }
       }
     </style>
   </head>
   <body>
+    <h1><img src="icons/icon128.png" alt="" />Skipped pages</h1>
+    <p id="offline" role="status" hidden>
+      Changes are kept in this browser for now. They'll be saved to your Jobs folder when the server
+      is running.
+    </p>
     <section>
-      <div class="sec-head">
-        <h2>False positives (<span id="fp-count">0</span>)</h2>
-        <form id="add-form">
-          <input id="add-url" placeholder="URL" autocomplete="off" spellcheck="false" />
-          <input
-            id="add-host"
-            placeholder="HOST (example.com or example.com/path)"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button class="primary" type="submit">Add</button>
-        </form>
-      </div>
-      <p id="form-error" hidden></p>
-      <ul id="fp-list"></ul>
-      <p id="fp-empty" class="empty-note" hidden>No false positives yet.</p>
+      <h2>Not job postings <span class="count" id="fp-count">0</span></h2>
+      <p>The save bar never shows on these. Use *.example.com to include every subdomain.</p>
+      <form id="fp-form">
+        <input
+          id="fp-input"
+          aria-label="Site or page to skip"
+          placeholder="Site or page link"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button class="primary" type="submit">Add</button>
+      </form>
+      <p id="fp-error" class="error" role="alert" hidden></p>
+      <ul id="fp-list" class="rows" hidden></ul>
+      <p id="fp-empty" class="empty" hidden>Nothing added yet.</p>
+      <details>
+        <summary><span id="builtin-count"></span> sites are always skipped</summary>
+        <ul id="builtin-list"></ul>
+      </details>
     </section>
     <section>
-      <div class="sec-head">
-        <h2>Ineligible (<span id="in-count">0</span>)</h2>
-        <form id="in-form">
-          <input id="in-url" placeholder="Posting URL" autocomplete="off" spellcheck="false" />
-          <button class="primary" type="submit">Add</button>
-        </form>
-      </div>
-      <p id="in-error" hidden></p>
-      <ul id="in-list"></ul>
-      <p id="in-empty" class="empty-note" hidden>No ineligible postings yet.</p>
+      <h2>Ineligible postings <span class="count" id="in-count">0</span></h2>
+      <p>Real jobs you've ruled out. The bar marks them so you don't look twice.</p>
+      <form id="in-form">
+        <input
+          id="in-input"
+          aria-label="Posting to mark ineligible"
+          placeholder="Posting link"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button class="primary" type="submit">Add</button>
+      </form>
+      <p id="in-error" class="error" role="alert" hidden></p>
+      <ul id="in-list" class="rows" hidden></ul>
+      <p id="in-empty" class="empty" hidden>Nothing ruled out yet.</p>
     </section>
     <script src="dist/dashboard.js"></script>
   </body>

@@ -7,13 +7,13 @@ import {
   dropJunkLines,
   entryForFalsePositive,
   guessRegion,
-  isDenied,
-  isDeniedUrl,
   isJunkLine,
-  normalizeFalsePositiveEntry,
   pickDescription,
   pickTitle,
   postingSignals,
+  hasJobPosting,
+  isJobUrl,
+  type PostingSignals,
   respellCompany,
   samePostingText,
 } from "./extract.js";
@@ -183,88 +183,118 @@ describe("dropJunkLines", () => {
   });
 });
 
+describe("pickDescription on short postings", () => {
+  it("keeps a posting of a few lines", () => {
+    const text = "We need a junior developer in Springfield. Email your resume to jobs@acme.test.";
+    expect(pickDescription("Junior Developer", [{ source: "main", text }])).toBe(text);
+  });
+});
+
+function signals(s: Partial<PostingSignals>): PostingSignals {
+  return {
+    hasJobData: false,
+    labels: [],
+    url: "https://example.com/",
+    title: "",
+    description: "",
+    ...s,
+  };
+}
+
 describe("postingSignals", () => {
-  it("fires on apply button plus substance", () => {
-    expect(postingSignals({ hasApplyButton: true, descriptionLength: 500, title: "Acme" })).toEqual(
-      { isPosting: true, reasons: ["apply button"] },
-    );
+  const isPosting = (s: Partial<PostingSignals>): boolean => postingSignals(signals(s)).isPosting;
+
+  it("trusts the page's own job data", () => {
+    expect(postingSignals(signals({ hasJobData: true }))).toEqual({
+      isPosting: true,
+      reasons: ["job data"],
+    });
   });
 
-  it("fires on two weak signals agreeing", () => {
-    const r = postingSignals({ hasApplyButton: false, descriptionLength: 900, title: "Careers" });
-    expect(r.isPosting).toBe(true);
-    expect(r.reasons).toEqual(["long description", "posting-like title"]);
-  });
-
-  it("stays quiet on a bare apply button or a bare long page", () => {
+  it("finds postings however short they are", () => {
+    const short = "Junior dev wanted.";
     expect(
-      postingSignals({ hasApplyButton: true, descriptionLength: 50, title: "Home" }).isPosting,
-    ).toBe(false);
-    expect(
-      postingSignals({ hasApplyButton: false, descriptionLength: 900, title: "Home" }).isPosting,
-    ).toBe(false);
-  });
-});
-
-describe("isDenied", () => {
-  it("matches hosts case-insensitively", () => {
-    expect(isDenied("Jobs.Example.com", ["jobs.example.com"])).toBe(true);
-    expect(isDenied("other.com", ["jobs.example.com"])).toBe(false);
-    expect(isDenied("x.com", [])).toBe(false);
-  });
-
-  it("always denies aggregators that link out", () => {
-    expect(isDenied("hiring.cafe", [])).toBe(true);
-    expect(isDenied("www.hiringcafe.com", [])).toBe(true);
-    expect(isDenied("careers.pcl.com", [])).toBe(false);
-  });
-
-  it("scopes path entries to their subtree", () => {
-    const list = ["www.brightnetwork.co.uk/dashboard"];
-    expect(isDenied("www.brightnetwork.co.uk", list, "/dashboard")).toBe(true);
-    expect(isDenied("www.brightnetwork.co.uk", list, "/dashboard/")).toBe(true);
-    expect(isDenied("www.brightnetwork.co.uk", list, "/dashboard/overview")).toBe(true);
-    // Sibling paths and lookalike prefixes stay visible.
-    expect(isDenied("www.brightnetwork.co.uk", list, "/jobs/123")).toBe(false);
-    expect(isDenied("www.brightnetwork.co.uk", list, "/")).toBe(false);
-    expect(isDenied("www.brightnetwork.co.uk", list, "/dashboard-jobs")).toBe(false);
-    expect(isDenied("other.co.uk", list, "/dashboard")).toBe(false);
-  });
-
-  it("keeps bare-host entries covering the whole host", () => {
-    const list = ["www.brightnetwork.co.uk"];
-    expect(isDenied("www.brightnetwork.co.uk", list, "/dashboard/")).toBe(true);
-    expect(isDenied("www.brightnetwork.co.uk", list, "/jobs/123")).toBe(true);
-    expect(isDenied("WWW.BRIGHTNETWORK.CO.UK", list, "/JOBS/123")).toBe(true);
-  });
-});
-
-describe("isDeniedUrl", () => {
-  it("parses the URL before matching entries", () => {
-    const list = ["www.brightnetwork.co.uk/dashboard"];
-    expect(isDeniedUrl("https://www.brightnetwork.co.uk/dashboard/", list)).toBe(true);
-    expect(isDeniedUrl("https://www.brightnetwork.co.uk/jobs/1", list)).toBe(false);
-    expect(isDeniedUrl("https://www.brightnetwork.co.uk/jobs/1", ["www.brightnetwork.co.uk"])).toBe(
+      isPosting({ title: "Junior Developer", labels: ["Apply now"], description: short }),
+    ).toBe(true);
+    expect(isPosting({ title: "Junior Developer", url: "https://acme.test/careers/42" })).toBe(
       true,
     );
-    expect(isDeniedUrl("not a url", list)).toBe(false);
+    expect(
+      isPosting({
+        title: "Junior Developer",
+        description:
+          "We are looking for a developer in Springfield. Send your resume to a@acme.test.",
+      }),
+    ).toBe(true);
+  });
+
+  it("finds postings under the addresses job sites really use", () => {
+    for (const url of [
+      "https://www.acme.test/careers-software-engineer",
+      "https://job-boards.greenhouse.io/reddit/jobs/1",
+      "https://jobs.lever.co/acme/1",
+      "https://acme.wd3.myworkdayjobs.com/en-US/External/job/Springfield/Developer_R1",
+      "https://ca.indeed.com/viewjob?jk=1",
+      "https://www.linkedin.com/jobs/view/1",
+      "https://careers.acme.test/1",
+    ]) {
+      expect(isJobUrl(url)).toBe(true);
+      expect(isPosting({ url, title: "Software Engineer" })).toBe(true);
+    }
+  });
+
+  it("ignores long pages that only talk about jobs", () => {
+    const thread = "I am a software engineer and the job market is rough, salary is low. ".repeat(
+      80,
+    );
+    expect(
+      isPosting({
+        title: "How hard is it to get a job as an engineer?",
+        url: "https://forum.example.com/t/how_hard_is_it_to_get_a_job/1",
+        labels: ["Reply", "Share"],
+        description: thread,
+      }),
+    ).toBe(false);
+    expect(
+      isPosting({
+        title: "Job search tips for engineers",
+        url: "https://example.com/blog/careers/job-search-tips",
+        description: thread,
+      }),
+    ).toBe(false);
+  });
+
+  it("ignores Apply controls that aren't about a job", () => {
+    for (const label of [
+      "Apply filters",
+      "Apply coupon",
+      "How to apply",
+      "Application",
+      "Apply changes",
+    ])
+      expect(isPosting({ title: "Developer guide", labels: [label] })).toBe(false);
+    for (const label of [
+      "Apply",
+      "Easy Apply",
+      "Apply for this job",
+      "Submit application",
+      "APPLY NOW »",
+    ])
+      expect(isPosting({ title: "Developer", labels: [label] })).toBe(true);
+  });
+
+  it("stays quiet on any single sign", () => {
+    expect(isPosting({ title: "Careers" })).toBe(false);
+    expect(isPosting({ labels: ["Apply now"] })).toBe(false);
+    expect(isPosting({ url: "https://example.com/jobs" })).toBe(false);
   });
 });
 
-describe("normalizeFalsePositiveEntry", () => {
-  it("keeps paths, strips visit noise, collapses roots", () => {
-    expect(normalizeFalsePositiveEntry("https://WWW.Brightnetwork.co.uk/dashboard/?x=1")).toBe(
-      "www.brightnetwork.co.uk/dashboard",
-    );
-    expect(normalizeFalsePositiveEntry("example.com:8080/a/")).toBe("example.com/a");
-    expect(normalizeFalsePositiveEntry("https://example.com/")).toBe("example.com");
-    expect(normalizeFalsePositiveEntry("  New-Site.com ")).toBe("new-site.com");
-  });
-
-  it("rejects garbage with no usable host", () => {
-    expect(normalizeFalsePositiveEntry("not a url!!")).toBeNull();
-    expect(normalizeFalsePositiveEntry("ftp://example.com/x")).toBeNull();
-    expect(normalizeFalsePositiveEntry("")).toBeNull();
+describe("hasJobPosting", () => {
+  it("finds JobPosting data in any block, past broken ones", () => {
+    const job = JSON.stringify({ "@graph": [{ "@type": ["JobPosting"], title: "Dev" }] });
+    expect(hasJobPosting(["{oops", job])).toBe(true);
+    expect(hasJobPosting(['{"@type":"Article"}', "null"])).toBe(false);
   });
 });
 

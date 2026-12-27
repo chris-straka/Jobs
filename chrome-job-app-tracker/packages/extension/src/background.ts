@@ -1,26 +1,22 @@
 import {
   PENDING_POSTING_KEY,
   PendingPosting,
-  FalsePositives,
-  IneligibleList,
   canonicalPostingUrl,
-  normalizeFalsePositiveEntries,
   normalizeFalsePositiveEntry,
-  normalizeIneligibleUrls,
   OpenResponse,
   ResolveResponse,
   StatusResponse,
 } from "@jat/shared";
-
-/** Retired split keys: read for migration, never written. */
-const LEGACY_LIST_KEYS = ["fpReported", "fpHosts"];
-
-const DEFAULT_SERVER = "http://127.0.0.1:8765";
-
-async function serverBase(): Promise<string> {
-  const stored = await chrome.storage.local.get(["server"]);
-  return typeof stored.server === "string" ? stored.server : DEFAULT_SERVER;
-}
+import {
+  DEFAULT_SERVER,
+  FALSE_POSITIVES,
+  INELIGIBLE,
+  addToList,
+  readList,
+  removeFromList,
+  serverBase,
+  syncList,
+} from "./lists.js";
 
 const NATIVE_HOST = "com.jobs.jat";
 /** A cold start takes about 0.3 s; past this the host or server is broken. */
@@ -137,87 +133,14 @@ interface FpResult {
   reason?: string;
 }
 
-function cleanStoredList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? [...new Set(value.filter((h): h is string => typeof h === "string"))]
-    : [];
-}
-
 /**
- * The live list, unioned with any retired split keys still sitting in
- * storage from before the merge.
+ * Bring both lists level with their files, starting the server if need be.
+ * Runs at install and browser start too, so a reinstalled extension has its
+ * lists back before the first page loads.
  */
-async function readFalsePositives(): Promise<string[]> {
-  const stored = await chrome.storage.local.get(["falsePositives", ...LEGACY_LIST_KEYS]);
-  const all = ["falsePositives", ...LEGACY_LIST_KEYS].flatMap((k) => cleanStoredList(stored[k]));
-  return [...new Set(all)].sort();
-}
-
-/**
- * Single writer: entries normalize (bare host or `host/path`), the merged
- * list goes under one key, and the retired keys are dropped, so a removal
- * can never resurrect from a stale split list.
- */
-async function writeFalsePositives(hosts: string[]): Promise<void> {
-  await chrome.storage.local.set({ falsePositives: normalizeFalsePositiveEntries(hosts) });
-  await chrome.storage.local.remove([...LEGACY_LIST_KEYS]);
-}
-
-/** Server payload, current or retired shape — anything else is ignored. */
-function parseListPayload(body: unknown): string[] | null {
-  const strict = FalsePositives.safeParse(body);
-  if (strict.success) return [...new Set(strict.data.falsePositives)].sort();
-  if (typeof body === "object" && body !== null) {
-    const o = body as Record<string, unknown>;
-    if ("fpReported" in o || "fpHosts" in o) {
-      return [
-        ...new Set([...cleanStoredList(o["fpReported"]), ...cleanStoredList(o["fpHosts"])]),
-      ].sort();
-    }
-  }
-  return null;
-}
-
-/**
- * Push the storage list to disk after a local mutation (no union: the
- * caller just set storage, so it wins). Silent offline — storage stays live.
- */
-async function pushIgnoreLists(): Promise<void> {
-  try {
-    const base = await serverBase();
-    const falsePositives = await readFalsePositives();
-    await fetch(`${base}/api/ignore`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ falsePositives }),
-    });
-  } catch {
-    // Offline — the file heals on the next online write.
-  }
-}
-
-/**
- * Pull the on-disk list into storage (union). Heals fresh profiles and
- * hand-edited files; a removal made while offline may reappear once and
- * needs a second, online removal.
- */
-async function pullIgnoreLists(): Promise<void> {
-  try {
-    const base = await serverBase();
-    const stored = await readFalsePositives();
-    const res = await fetch(`${base}/api/ignore`);
-    const pulled = parseListPayload(await res.json());
-    if (!pulled) return;
-    const merged = [...new Set([...stored, ...pulled])].sort();
-    await writeFalsePositives(merged);
-    await fetch(`${base}/api/ignore`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ falsePositives: merged }),
-    });
-  } catch {
-    // Offline — storage is the live store; nothing to converge.
-  }
+async function syncLists(): Promise<void> {
+  await ensureServer();
+  await Promise.all([syncList(FALSE_POSITIVES), syncList(INELIGIBLE)]);
 }
 
 /**
@@ -233,6 +156,7 @@ async function reportFalsePositive(
   url: string,
   rawEntry?: unknown,
 ): Promise<FpResult> {
+  await ensureServer();
   if (url) {
     const base = await serverBase();
     try {
@@ -248,11 +172,8 @@ async function reportFalsePositive(
     normalizeFalsePositiveEntry(url) ??
     normalizeFalsePositiveEntry(host);
   if (!entry) return { ok: false, reason: "unreadable" };
-  const stored = await readFalsePositives();
-  if (!stored.includes(entry)) {
-    await writeFalsePositives([...stored, entry]);
-  }
-  await pushIgnoreLists();
+  await addToList(FALSE_POSITIVES, [entry]);
+  await syncList(FALSE_POSITIVES);
   return { ok: true };
 }
 
@@ -266,68 +187,9 @@ async function unreportFalsePositive(
     normalizeFalsePositiveEntry(rawEntry) ??
     (url ? normalizeFalsePositiveEntry(url) : null) ??
     normalizeFalsePositiveEntry(host);
-  const stored = await readFalsePositives();
-  await writeFalsePositives(entry ? stored.filter((h) => h !== entry) : stored);
-  await pushIgnoreLists();
+  if (entry) await removeFromList(FALSE_POSITIVES, entry);
+  await syncList(FALSE_POSITIVES);
   return { ok: true };
-}
-
-const INELIGIBLE_KEY = "ineligibleUrls";
-
-/** Storage is the live store; only canonical http(s) URLs survive. */
-async function readIneligible(): Promise<string[]> {
-  try {
-    const stored = await chrome.storage.local.get([INELIGIBLE_KEY]);
-    const raw = stored[INELIGIBLE_KEY];
-    return Array.isArray(raw) ? normalizeIneligibleUrls(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-async function writeIneligible(urls: string[]): Promise<void> {
-  await chrome.storage.local.set({ [INELIGIBLE_KEY]: normalizeIneligibleUrls(urls) });
-}
-
-/** Server payload, strict shape — anything else is ignored. */
-function parseIneligiblePayload(body: unknown): string[] | null {
-  const strict = IneligibleList.safeParse(body);
-  if (!strict.success) return null;
-  return normalizeIneligibleUrls(strict.data.ineligible);
-}
-
-/** Push storage to disk after a local mutation. Silent offline. */
-async function pushIneligible(): Promise<void> {
-  try {
-    const base = await serverBase();
-    await fetch(`${base}/api/ineligible`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ineligible: await readIneligible() }),
-    });
-  } catch {
-    // Offline — the file heals on the next online write.
-  }
-}
-
-/** Pull the on-disk list into storage (union). Silent offline. */
-async function pullIneligible(): Promise<void> {
-  try {
-    const base = await serverBase();
-    const stored = await readIneligible();
-    const res = await fetch(`${base}/api/ineligible`);
-    const pulled = parseIneligiblePayload(await res.json());
-    if (!pulled) return;
-    const merged = [...new Set([...stored, ...pulled])].sort();
-    await writeIneligible(merged);
-    await fetch(`${base}/api/ineligible`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ineligible: merged }),
-    });
-  } catch {
-    // Offline — storage is the live store; nothing to converge.
-  }
 }
 
 /**
@@ -345,6 +207,7 @@ async function markIneligible(url: string): Promise<FpResult> {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return { ok: false, reason: "unreadable" };
   }
+  await ensureServer();
   const base = await serverBase();
   try {
     const res = await fetch(`${base}/api/resolve?url=${encodeURIComponent(url)}`);
@@ -353,27 +216,21 @@ async function markIneligible(url: string): Promise<FpResult> {
   } catch {
     // Server offline — nothing tracked that we know of; record the mark.
   }
-  const stored = await readIneligible();
-  if (!stored.includes(canonical)) {
-    await writeIneligible([...stored, canonical]);
-  }
-  await pushIneligible();
+  await addToList(INELIGIBLE, [canonical]);
+  await syncList(INELIGIBLE);
   return { ok: true };
 }
 
 /** Pill Undo: unmark the posting and push the on-disk list. */
 async function unmarkIneligible(url: string): Promise<FpResult> {
-  const canonical = canonicalPostingUrl(url);
-  const stored = await readIneligible();
-  await writeIneligible(stored.filter((u) => u !== canonical));
-  await pushIneligible();
+  await removeFromList(INELIGIBLE, canonicalPostingUrl(url));
+  await syncList(INELIGIBLE);
   return { ok: true };
 }
 
 /** Whether this URL sits on the ineligible list (canonical compare). */
 async function isIneligible(url: string): Promise<boolean> {
-  const stored = await readIneligible();
-  return stored.includes(canonicalPostingUrl(url));
+  return (await readList(INELIGIBLE)).includes(canonicalPostingUrl(url));
 }
 
 interface PillState {
@@ -485,6 +342,9 @@ async function openPosting(url: string, posting: unknown): Promise<OpenResult> {
   return openPopup();
 }
 
+chrome.runtime.onInstalled.addListener(() => void syncLists());
+chrome.runtime.onStartup.addListener(() => void syncLists());
+
 // Message hub for content scripts (which cannot reach the local server
 // directly). Popup pages call the server themselves, but start it from here.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -501,10 +361,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       // Without the server a saved posting looks new, so start it first.
       await ensureServer();
-      // Converge the on-disk lists into storage (unawaited): the next
-      // page's denied() check then sees file entries too.
-      void pullIgnoreLists();
-      void pullIneligible();
+      // Unawaited: the next page's check then sees the file's entries too.
+      void syncLists();
       sendResponse(await pillState(String(msg.url ?? "")));
     })();
     return true;

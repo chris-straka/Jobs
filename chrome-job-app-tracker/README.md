@@ -15,11 +15,8 @@ Two parts, one thin and one doing the work:
 - `packages/extension/` — Manifest V3 extension. A content script extracts the
   posting text from the visible tab, line breaks included, and the company
   from the page's JobPosting data (else the URL, spelled as the page spells
-  it). It shows a bar with Save on likely
-  postings (with "False positive" feeding a host-or-path ignore list —
-  `host/dashboard` mutes only that subtree — and an "Ineligible" button for
-  postings you rule out, listed on the Manage page and synced to
-  `.jat/ineligible.json`), and
+  it). It shows a bar with Save on likely postings, with "False positive" and
+  "Ineligible" buttons for the rest (see Skipped pages), and
   watches apply-button clicks to offer one-click "Mark applied". A background
   worker relays those to the server. The popup (company, role, track, region,
   server URL, editable description) validates with Zod and POSTs to the local
@@ -42,6 +39,31 @@ The human gate stays: the server drafts, you confirm. The build still
 enforces one page and no TODO bullets, and suggested bullet ids are filtered
 against the library in code — unknown ids are dropped, so the model cannot
 invent experience into a factual document.
+
+### Skipped pages
+
+A page counts as a posting when it carries JobPosting data, or when two signs
+agree: an apply button, a jobs or careers address, a job-like title, or posting
+wording. Length plays no part. The rules are in `postingSignals`
+(`packages/extension/src/extract.ts`).
+
+The bar never shows on the sites in `NEVER_JOB_SITES`
+(`packages/shared/src/deny.ts`: Reddit, Wikipedia, webmail, search results) or on
+your own list. "False positive" adds this page or the whole site; the list page
+takes any of these:
+
+| Entry                 | Skips                             |
+| --------------------- | --------------------------------- |
+| `example.com`         | that site, with or without `www.` |
+| `*.example.com`       | the site and every subdomain      |
+| `example.com/account` | that page and everything under it |
+
+Both lists live in `.jat/` (`ignore.json`, `ineligible.json`), so they outlast
+updates and reinstalls: the extension merges them back in when it is installed
+and when the browser starts. Changes made while the server is off are saved the
+next time it runs. To remove an entry, use the list page: one deleted from the
+file by hand comes back from the browser. The popup can still save a posting from
+a skipped page.
 
 LinkedIn declutter (same extension, no server needed): on `linkedin.com`
 pages the content script hides the discovery modules — "People also

@@ -1,13 +1,14 @@
+import { NEVER_JOB_SITES, normalizeFalsePositiveEntry, normalizeIneligibleUrls } from "@jat/shared";
 import {
-  FalsePositives,
-  IneligibleList,
-  normalizeFalsePositiveEntries,
-  normalizeFalsePositiveEntry,
-  normalizeIneligibleUrls,
-} from "@jat/shared";
-
-/** Retired split keys: read for migration, never written. */
-const LEGACY_KEYS = ["fpReported", "fpHosts"];
+  FALSE_POSITIVES,
+  INELIGIBLE,
+  addToList,
+  listKeys,
+  readList,
+  removeFromList,
+  syncList,
+  type ListSpec,
+} from "./lists.js";
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -15,296 +16,154 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
-const DEFAULT_SERVER = "http://127.0.0.1:8765";
-
-async function serverBase(): Promise<string> {
-  try {
-    const stored = await chrome.storage.local.get(["server"]);
-    return typeof stored.server === "string" ? stored.server : DEFAULT_SERVER;
-  } catch {
-    return DEFAULT_SERVER;
-  }
+interface Section {
+  /** Id prefix of the section's elements: `fp-list`, `fp-count`, … */
+  id: string;
+  spec: ListSpec;
+  /** Typed text to a list entry, null when it can't be read. */
+  parse: (raw: string) => string | null;
+  error: string;
+  /** How an entry reads: the site, the rest, and a label for its reach. */
+  describe: (entry: string) => { site: string; rest: string; scope?: string };
 }
 
-function cleanList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? [...new Set(value.filter((h): h is string => typeof h === "string"))]
-    : [];
+function splitEntry(entry: string): { site: string; rest: string } {
+  const slash = entry.indexOf("/");
+  const host = slash === -1 ? entry : entry.slice(0, slash);
+  return {
+    site: host.replace(/^\*\./, "").replace(/^www\./, ""),
+    rest: slash === -1 ? "" : entry.slice(slash),
+  };
 }
 
-/** The live list, unioned with retired split keys still in storage. */
-async function getList(): Promise<string[]> {
-  const stored = await chrome.storage.local.get(["falsePositives", ...LEGACY_KEYS]);
-  const all = ["falsePositives", ...LEGACY_KEYS].flatMap((k) => cleanList(stored[k]));
-  return [...new Set(all)].sort();
+const SECTIONS: Section[] = [
+  {
+    id: "fp",
+    spec: FALSE_POSITIVES,
+    parse: normalizeFalsePositiveEntry,
+    error: "That isn't an address. Try example.com, *.example.com or a page's link.",
+    describe: (entry) => {
+      const parts = splitEntry(entry);
+      const scope = parts.rest
+        ? "Page"
+        : entry.startsWith("*.")
+          ? "Site and subdomains"
+          : "Whole site";
+      return { ...parts, scope };
+    },
+  },
+  {
+    id: "in",
+    spec: INELIGIBLE,
+    parse: (raw) => normalizeIneligibleUrls([raw])[0] ?? null,
+    error: "That isn't a link. Paste the posting's full address, starting with https://.",
+    describe: (entry) => splitEntry(entry.replace(/^https?:\/\//, "")),
+  },
+];
+
+const REMOVE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
+
+function text(className: string, value: string): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = value;
+  return span;
 }
 
-/**
- * Single writer: the merged list goes under one key and the retired keys
- * are dropped, so a removal can never resurrect from a stale split list.
- */
-async function setList(hosts: string[]): Promise<void> {
-  await chrome.storage.local.set({ falsePositives: normalizeFalsePositiveEntries(hosts) });
-  await chrome.storage.local.remove([...LEGACY_KEYS]);
+function row(section: Section, entry: string): HTMLLIElement {
+  const { site, rest, scope } = section.describe(entry);
+  const li = document.createElement("li");
+  li.dataset.entry = entry;
+  const name = document.createElement("span");
+  name.className = "entry";
+  name.title = entry;
+  name.append(text("site", site), text("rest", rest));
+  li.append(name);
+  if (scope) li.append(text("scope", scope));
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "remove";
+  remove.title = "Remove";
+  remove.setAttribute("aria-label", `Remove ${entry}`);
+  remove.innerHTML = REMOVE_ICON;
+  remove.addEventListener("click", () => {
+    void removeFromList(section.spec, entry).then(() => refresh(section));
+  });
+  li.append(remove);
+  return li;
 }
 
-/** Server payload, current or retired shape — anything else is ignored. */
-function parsePayload(body: unknown): string[] | null {
-  const strict = FalsePositives.safeParse(body);
-  if (strict.success) return normalizeFalsePositiveEntries(strict.data.falsePositives);
-  if (typeof body === "object" && body !== null) {
-    const o = body as Record<string, unknown>;
-    if ("fpReported" in o || "fpHosts" in o) {
-      return [...new Set([...cleanList(o["fpReported"]), ...cleanList(o["fpHosts"])])].sort();
-    }
-  }
-  return null;
+/** Storage is the working copy: renders read it, never the file. */
+async function render(section: Section): Promise<void> {
+  const shown = (entry: string): string => {
+    const { site, rest } = section.describe(entry);
+    return site + rest;
+  };
+  const entries = (await readList(section.spec)).sort((a, b) => shown(a).localeCompare(shown(b)));
+  el(`${section.id}-count`).textContent = String(entries.length);
+  el(`${section.id}-list`).replaceChildren(...entries.map((e) => row(section, e)));
+  el(`${section.id}-list`).hidden = entries.length === 0;
+  el(`${section.id}-empty`).hidden = entries.length > 0;
 }
 
-/**
- * Push the list to the on-disk file. Silent offline — storage stays
- * live, the file heals on the next online write.
- */
-async function persist(): Promise<void> {
-  try {
-    const base = await serverBase();
-    await fetch(`${base}/api/ignore`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ falsePositives: await getList() }),
-    });
-  } catch {
-    // Offline — storage is the live store.
-  }
+/** Show the change at once, then save it and show what the file added. */
+async function refresh(section: Section): Promise<void> {
+  await render(section);
+  const saved = await syncList(section.spec);
+  el("offline").hidden = saved;
+  await render(section);
 }
 
-/**
- * Union the on-disk list into storage (fresh profiles, hand-edited
- * files), then push the merged result back. Runs once on load: re-running
- * it after every mutation would union the still-stale file back over
- * storage and resurrect just-removed hosts.
- */
-async function healFromFile(): Promise<void> {
-  try {
-    const base = await serverBase();
-    const res = await fetch(`${base}/api/ignore`);
-    const pulled = parsePayload(await res.json());
-    if (!pulled) return;
-    const current = await getList();
-    const merged = [...new Set([...current, ...pulled])].sort();
-    // Write only on change: avoids redundant work and any set→onChanged→render feedback.
-    if (JSON.stringify(current) !== JSON.stringify(merged)) {
-      await setList(merged);
-    }
-    await persist();
-  } catch {
-    // Offline — storage is the live store.
-  }
-}
-
-async function renderSection(): Promise<void> {
-  const hosts = await getList();
-  el("fp-count").textContent = String(hosts.length);
-  const ul = el("fp-list");
-  ul.replaceChildren();
-  for (const host of hosts) {
-    const li = document.createElement("li");
-    const name = document.createElement("span");
-    name.textContent = host;
-    const rm = document.createElement("button");
-    rm.textContent = "Remove";
-    rm.type = "button";
-    rm.addEventListener("click", () => {
-      void getList()
-        .then((all) => setList(all.filter((h) => h !== host)))
-        .then(() => persist())
-        .then(() => void render());
-    });
-    li.append(name, rm);
-    ul.appendChild(li);
-  }
-  el("fp-empty").hidden = hosts.length > 0;
-}
-
-/**
- * Migrate retired split keys into the one list on sight (storage-only, so
- * it runs offline too). Later writes drop the retired keys regardless.
- */
-async function migrateStorage(): Promise<void> {
-  const stored = await chrome.storage.local.get([...LEGACY_KEYS]);
-  if (LEGACY_KEYS.every((k) => cleanList(stored[k]).length === 0)) return;
-  await setList(await getList());
-}
-
-const INELIGIBLE_KEY = "ineligibleUrls";
-
-/** Storage is the live store: only canonical http(s) URLs survive. */
-async function getIneligible(): Promise<string[]> {
-  const stored = await chrome.storage.local.get([INELIGIBLE_KEY]);
-  const raw = stored[INELIGIBLE_KEY];
-  return Array.isArray(raw) ? normalizeIneligibleUrls(raw) : [];
-}
-
-async function setIneligible(urls: string[]): Promise<void> {
-  await chrome.storage.local.set({ [INELIGIBLE_KEY]: normalizeIneligibleUrls(urls) });
-}
-
-/** Server payload, strict shape — anything else is ignored. */
-function parseIneligiblePayload(body: unknown): string[] | null {
-  const strict = IneligibleList.safeParse(body);
-  if (!strict.success) return null;
-  return normalizeIneligibleUrls(strict.data.ineligible);
-}
-
-/** Push the list to the on-disk file. Silent offline. */
-async function persistIneligible(): Promise<void> {
-  try {
-    const base = await serverBase();
-    await fetch(`${base}/api/ineligible`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ineligible: await getIneligible() }),
-    });
-  } catch {
-    // Offline — storage is the live store.
-  }
-}
-
-/** Union the on-disk list into storage once on load, then push back. */
-async function healIneligibleFromFile(): Promise<void> {
-  try {
-    const base = await serverBase();
-    const res = await fetch(`${base}/api/ineligible`);
-    const pulled = parseIneligiblePayload(await res.json());
-    if (!pulled) return;
-    const current = await getIneligible();
-    const merged = [...new Set([...current, ...pulled])].sort();
-    if (JSON.stringify(current) !== JSON.stringify(merged)) {
-      await setIneligible(merged);
-    }
-    await persistIneligible();
-  } catch {
-    // Offline — storage is the live store.
-  }
-}
-
-async function renderIneligibleSection(): Promise<void> {
-  const urls = await getIneligible();
-  el("in-count").textContent = String(urls.length);
-  const ul = el("in-list");
-  ul.replaceChildren();
-  for (const url of urls) {
-    const li = document.createElement("li");
-    const name = document.createElement("span");
-    name.textContent = url;
-    name.title = url;
-    const rm = document.createElement("button");
-    rm.textContent = "Remove";
-    rm.type = "button";
-    rm.addEventListener("click", () => {
-      void getIneligible()
-        .then((all) => setIneligible(all.filter((u) => u !== url)))
-        .then(() => persistIneligible())
-        .then(() => void render());
-    });
-    li.append(name, rm);
-    ul.appendChild(li);
-  }
-  el("in-empty").hidden = urls.length > 0;
-}
-
-/** Storage is the live store: renders read it, never the file. */
-async function render(): Promise<void> {
-  await renderSection();
-  await renderIneligibleSection();
-}
-
-function showError(text: string): void {
-  const err = el("form-error");
-  err.textContent = text;
-  err.hidden = !text;
-}
-
-function showIneligibleError(text: string): void {
-  const err = el("in-error");
-  err.textContent = text;
-  err.hidden = !text;
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  el("add-form").addEventListener("submit", (ev) => {
+function wire(section: Section): void {
+  const input = el<HTMLInputElement>(`${section.id}-input`);
+  const error = el(`${section.id}-error`);
+  const showError = (message: string): void => {
+    error.textContent = message;
+    error.hidden = !message;
+    input.setAttribute("aria-invalid", String(message !== ""));
+  };
+  input.addEventListener("input", () => showError(""));
+  el(`${section.id}-form`).addEventListener("submit", (ev) => {
     ev.preventDefault();
-    const urlInput = el("add-url") as HTMLInputElement;
-    const hostInput = el("add-host") as HTMLInputElement;
-    const urlRaw = urlInput.value;
-    const hostRaw = hostInput.value;
-    // The URL field keeps the path (`host/dashboard` mutes only that
-    // subtree); the host field mutes the whole host unless a path is given.
-    const adds: string[] = [];
-    for (const [raw, label] of [
-      [urlRaw, "URL"],
-      [hostRaw, "host"],
-    ] as const) {
-      if (!raw.trim()) continue;
-      const entry = normalizeFalsePositiveEntry(raw);
-      if (!entry) {
-        showError(`Couldn't read a host from that ${label}.`);
-        return;
-      }
-      adds.push(entry);
-    }
-    if (adds.length === 0) {
-      showError("Paste a posting URL or enter a host, e.g. example.com.");
+    const entry = section.parse(input.value);
+    if (!entry) {
+      showError(section.error);
       return;
     }
     showError("");
-    // Clear synchronously: the async chain below must never wipe a later fill.
-    urlInput.value = "";
-    hostInput.value = "";
-    void getList()
-      .then((hosts) => setList([...new Set([...hosts, ...adds])].sort()))
-      .then(() => persist())
-      .then(() => render());
+    // Cleared now: the steps below must never wipe what's typed next.
+    input.value = "";
+    void addToList(section.spec, [entry]).then(() => refresh(section));
   });
-  el("in-form").addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const urlInput = el("in-url") as HTMLInputElement;
-    const raw = urlInput.value;
-    if (!raw.trim()) {
-      showIneligibleError("Paste a posting URL, e.g. https://example.com/jobs/1.");
-      return;
-    }
-    const canonical = normalizeIneligibleUrls([raw]);
-    if (canonical.length === 0) {
-      showIneligibleError("Couldn't read a posting URL from that.");
-      return;
-    }
-    showIneligibleError("");
-    // Clear synchronously: the async chain below must never wipe a later fill.
-    urlInput.value = "";
-    void getIneligible()
-      .then((urls) => setIneligible([...new Set([...urls, ...canonical])].sort()))
-      .then(() => persistIneligible())
-      .then(() => render());
-  });
-  // Heal once: fresh profiles and hand-edited files converge here, and
-  // every render after this reads storage only.
-  void migrateStorage()
-    .then(() => healFromFile())
-    .then(() => healIneligibleFromFile())
-    .then(() => render());
+}
+
+async function startServer(): Promise<void> {
   try {
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (
-        area === "local" &&
-        ("falsePositives" in changes ||
-          INELIGIBLE_KEY in changes ||
-          LEGACY_KEYS.some((k) => k in changes))
-      ) {
-        void render();
-      }
-    });
+    await chrome.runtime.sendMessage({ type: "JAT_ENSURE_SERVER" });
   } catch {
-    // storage events unavailable (tests) — renders stay explicit
+    // worker unreachable — the sync itself reports whether the server is up
   }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  el("builtin-count").textContent = String(NEVER_JOB_SITES.length);
+  el("builtin-list").append(
+    ...NEVER_JOB_SITES.map((entry) => {
+      const { site, rest } = splitEntry(entry);
+      const li = document.createElement("li");
+      li.textContent = site + rest;
+      return li;
+    }),
+  );
+  for (const section of SECTIONS) {
+    wire(section);
+    void render(section);
+  }
+  void startServer().then(() => Promise.all(SECTIONS.map(refresh)));
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    for (const section of SECTIONS) {
+      if (listKeys(section.spec).some((k) => k in changes)) void render(section);
+    }
+  });
 });
