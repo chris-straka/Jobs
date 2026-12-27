@@ -684,12 +684,6 @@ function openEditor(
   };
   save.addEventListener("click", () => void change({ text: box.value }));
 
-  const choices = (title: string): { section: HTMLElement; list: HTMLElement } => {
-    const section = make("section", "");
-    const list = make("div", "choices");
-    section.append(make("h2", "", title), list);
-    return { section, list };
-  };
   const choice = (text: string, name: string, pick: () => void): HTMLElement => {
     const item = make("button", "choice");
     item.type = "button";
@@ -700,41 +694,62 @@ function openEditor(
     return item;
   };
 
-  const reword = choices("Reword");
-  reword.list.append(make("p", "hint", "Thinking…"));
-  const swap = choices("Swap");
+  // Nothing is offered until asked for: the wording there is usually right.
+  const list = make("div", "choices");
+  const asks = make("div", "asks");
+  const ask = (label: string, run: (button: HTMLButtonElement) => void): void => {
+    const button = make("button", "", label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", "false");
+    button.addEventListener("click", () => {
+      rewording?.abort();
+      for (const b of asks.children) b.setAttribute("aria-pressed", String(b === button));
+      run(button);
+    });
+    asks.append(button);
+  };
+  ask("Reword", () => {
+    list.replaceChildren(make("p", "hint", "Thinking…"));
+    const run = (rewording = new AbortController());
+    post("/api/reword", {}, run.signal)
+      .then(async (res) => (res.ok ? RewordResponse.parse(await res.json()).options : []))
+      .catch(() => [])
+      .then((texts) => {
+        if (run.signal.aborted) return;
+        if (texts.length === 0) {
+          list.replaceChildren(make("p", "hint", "No better wording found."));
+          return;
+        }
+        // Into the box first, so nothing new reaches the resume unread.
+        list.replaceChildren(
+          ...texts.map((t) =>
+            choice(t, "", () => {
+              box.value = t;
+              changed();
+              document.querySelector("aside")!.scrollTop = 0;
+              save.focus();
+            }),
+          ),
+        );
+      });
+  });
   const options = isSummary
     ? edit.summaries.map((s) => ({ ...s, name: "" }))
     : edit.bullets.slice(0, 5);
-  swap.list.append(...options.map((o) => choice(o.text, o.name, () => void change({ to: o.to }))));
-  swap.section.hidden = options.length === 0;
+  if (options.length > 0) {
+    ask("Swap", () => {
+      list.replaceChildren(
+        ...options.map((o) => choice(o.text, o.name, () => void change({ to: o.to }))),
+      );
+    });
+  }
 
   const editor = el("editor");
-  editor.replaceChildren(back, box, save, hint, problem, reword.section, swap.section);
+  editor.replaceChildren(back, box, save, hint, problem, asks, list);
   if (spot.proof) hint.before(make("p", "hint", "Your summary relies on this one."));
   el("notes").hidden = true;
   editor.hidden = false;
   document.querySelector("aside")!.scrollTop = 0;
-
-  const run = (rewording = new AbortController());
-  post("/api/reword", {}, run.signal)
-    .then(async (res) => (res.ok ? RewordResponse.parse(await res.json()).options : []))
-    .catch(() => [])
-    .then((texts) => {
-      if (run.signal.aborted) return;
-      reword.section.hidden = texts.length === 0;
-      // Into the box first, so nothing new reaches the resume unread.
-      reword.list.replaceChildren(
-        ...texts.map((t) =>
-          choice(t, "", () => {
-            box.value = t;
-            changed();
-            document.querySelector("aside")!.scrollTop = 0;
-            save.focus();
-          }),
-        ),
-      );
-    });
 }
 
 async function loadSaved(folder: string): Promise<boolean> {

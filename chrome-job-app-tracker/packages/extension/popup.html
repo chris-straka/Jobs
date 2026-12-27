@@ -615,11 +615,13 @@
       #editor .problem:empty {
         display: none;
       }
-      #editor h2 {
-        margin: 18px 0 6px;
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--muted);
+      .asks {
+        display: flex;
+        gap: 8px;
+        margin: 12px 0;
+      }
+      .asks button[aria-pressed="true"] {
+        background: var(--border);
       }
       .choices {
         display: grid;
