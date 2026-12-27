@@ -90,7 +90,8 @@ two or three printed lines.
 
 **Summaries** are one to three sentences and under 50 words:
 
-1. Who: open with the role, never a verb or "I".
+1. Who: open with the role, never a verb or "I". Sentences after it don't start
+   with "Built a" either: that is how a bullet sounds.
 2. Three or four core skills this job needs.
 3. One or two real wins that the bullets below prove.
 4. The value to this job, shown by which wins were chosen. Use the posting's
@@ -98,7 +99,9 @@ two or three printed lines.
 
 **AI tools.** The engineering is the headline and the tool is a detail inside
 it. Name the tool. Don't open with it, call Chris "AI-driven", or give it a
-sentence of its own. Bring it up when the posting asks for it.
+sentence of its own. Bring it up when the posting asks for it. The exception is
+the `claude` summary, which leads with the project and commit counts and is only
+for postings that ask for Claude or AI coding tools.
 
 Approved summaries live in `content/summaries.yml`, and the tracker picks from
 them. Prefer one of those; add or change one only with Chris's approval.
