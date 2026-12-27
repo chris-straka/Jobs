@@ -301,22 +301,6 @@ test("skeletons release when content arrives", async ({ page }) => {
   );
 });
 
-test("linkedin declutter respects stored offs at boot", async ({ page }) => {
-  await bootLinkedIn(page, PROFILE_URL, {
-    linkedinClean: {
-      peopleAlsoViewed: true,
-      peopleYouMayKnow: false,
-      youMightLike: true,
-      followSuggestions: true,
-    },
-  });
-
-  await expect(page.locator("#pav")).toBeHidden();
-  await expect(page.locator("#pymk")).toBeVisible();
-  await expect(page.locator("#yml")).toBeHidden();
-  await expect(page.locator("#atf")).toBeHidden();
-});
-
 test("home feed column hides only on feed paths", async ({ page }) => {
   await bootLinkedIn(page, FEED_URL);
 

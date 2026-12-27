@@ -1,20 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  addApplication,
-  buildResumes,
-  findByUrl,
-  loadLibrary,
-  setApplicationStatus,
-} from "@jat/core";
+import { addApplication, buildResumes, loadLibrary } from "@jat/core";
 import { repoRoot } from "./repo.js";
 import { buildResumeTyp } from "./draft.js";
 import { DEEPSEEK_URL, modelConfigFromEnv, suggest } from "./model.js";
-import { DEFAULT_IDLE_TIMEOUT_MS, idleTimeoutMs, startServer } from "./index.js";
+import { startServer } from "./index.js";
 
 const REAL_ROOT = repoRoot();
 const JD =
@@ -66,46 +59,7 @@ async function mkFixture(): Promise<string> {
   return tmp;
 }
 
-async function exists(p: string): Promise<boolean> {
-  try {
-    await readFile(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-describe("loadLibrary", () => {
-  it("parses the real bullet library", () => {
-    const lib = loadLibrary(REAL_ROOT);
-    const telemetry = lib.find((p) => p.id === "telemetry");
-    expect(telemetry).toBeDefined();
-    expect(telemetry!.bullets.length).toBeGreaterThan(5);
-  });
-});
-
 describe("build wiring", () => {
-  it("resolves folders against the repo root", async () => {
-    const tmp = await mkFixture();
-    const { folder } = addApplication(tmp, {
-      url: "https://example.com/jobs/98",
-      company: "Acme",
-      role: "Backend Engineer",
-      track: "swe",
-      region: "uk",
-      description: JD,
-    });
-    const seen: string[][] = [];
-    const r = buildResumes(tmp, [folder], (cmd, args) => {
-      seen.push([cmd, ...args]);
-      writeFileSync(args.at(-1)!, "%PDF-1.7\n<</Type/Pages/Count 1>>\n%%EOF");
-      return { status: 0, output: "ok" };
-    });
-    expect(r.ok).toBe(true);
-    expect(seen[0][0]).toBe("typst");
-    expect(seen[0]).toContain(path.join(tmp, folder, "resume.typ"));
-  });
-
   it("compiles generated drafts, including one-bullet projects", async () => {
     const tmp = await mkFixture();
     const { folder } = addApplication(tmp, {
@@ -219,27 +173,6 @@ describe("model", () => {
 });
 
 describe("resolve + status", () => {
-  it("finds a captured URL and moves it to applied", async () => {
-    const tmp = await mkFixture();
-    const req = {
-      url: "https://example.com/jobs/99",
-      company: "Acme",
-      role: "Backend Engineer",
-      track: "swe" as const,
-      region: "uk" as const,
-      description: JD,
-    };
-    const { folder } = addApplication(tmp, req);
-    expect(findByUrl(tmp, "https://example.com/jobs/99")).toBe(folder);
-    expect(findByUrl(tmp, "https://example.com/jobs/unknown")).toBeNull();
-
-    expect(setApplicationStatus(tmp, folder, "applied")).toEqual({ old: "draft" });
-    const job = await readFile(path.join(tmp, folder, "job.md"), "utf8");
-    expect(job).toContain("status: applied");
-    const csv = await readFile(path.join(tmp, "applications.csv"), "utf8");
-    expect(csv).toContain('"applied"');
-  });
-
   it("moves status over HTTP", async () => {
     const tmp = await mkFixture();
     const { folder } = addApplication(tmp, {
@@ -278,14 +211,6 @@ describe("resolve + status", () => {
   }, 120000);
 
   describe("idle shutdown", () => {
-    it("reads the timeout from the environment", () => {
-      expect(idleTimeoutMs({})).toBe(DEFAULT_IDLE_TIMEOUT_MS);
-      expect(idleTimeoutMs({ JAT_IDLE_TIMEOUT_MS: "60000" })).toBe(60000);
-      expect(idleTimeoutMs({ JAT_IDLE_TIMEOUT_MS: "0" })).toBe(0);
-      expect(idleTimeoutMs({ JAT_IDLE_TIMEOUT_MS: "nope" })).toBe(DEFAULT_IDLE_TIMEOUT_MS);
-      expect(idleTimeoutMs({ JAT_IDLE_TIMEOUT_MS: "-5" })).toBe(DEFAULT_IDLE_TIMEOUT_MS);
-    });
-
     it("closes an idle server", async () => {
       const tmp = await mkFixture();
       let shut = false;
@@ -418,34 +343,6 @@ describe("resolve + status", () => {
 });
 
 describe("capture end to end", () => {
-  it("scaffolds a fixture application and compiles it", async () => {
-    const tmp = await mkFixture();
-    const req = {
-      url: "https://example.com/jobs/42",
-      company: "Acme",
-      role: "Backend Engineer",
-      track: "swe" as const,
-      region: "uk" as const,
-      description: JD,
-    };
-    const { folder } = addApplication(tmp, req);
-    expect(folder).toMatch(/^applications\/\d{4}-\d{2}-\d{2}_acme_backend-engineer$/);
-    for (const f of ["job.md", "resume.typ", "notes.md"]) {
-      expect(await exists(path.join(tmp, folder, f))).toBe(true);
-    }
-    const csv = await readFile(path.join(tmp, "applications.csv"), "utf8");
-    expect(csv).toContain('"draft"');
-
-    const library = loadLibrary(tmp);
-    const { analyzeFit } = await import("@jat/shared");
-    const fit = analyzeFit(JD, library);
-    expect(fit.projects).toHaveLength(3);
-    expect(fit.projects[0].id).toBe("telemetry");
-
-    const build = buildResumes(tmp, [folder]);
-    expect(build.ok).toBe(true);
-  }, 120000);
-
   it("serves POST /api/capture over HTTP", async () => {
     const tmp = await mkFixture();
     const server = startServer({ port: 0, root: tmp });

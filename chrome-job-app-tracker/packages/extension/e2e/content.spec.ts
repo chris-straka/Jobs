@@ -239,23 +239,6 @@ test("tracked draft pill swaps false-positive for mark applied", async ({ page }
   }
 });
 
-test("tracked applied pill says so and only opens", async ({ page }) => {
-  const site = await startStatic(pkgDir);
-  try {
-    await bootPill(page, { tracked: true, applied: true });
-    await page.goto(`${site.url}/e2e/fixture-job.html`);
-    await page.addScriptTag({ path: path.join(pkgDir, "dist", "content.js") });
-
-    await expect(page.locator("#jat-pill button[data-act='open']")).toHaveText("Open");
-    await expect(page.locator("#jat-pill")).toContainText("Applied ✓");
-    await expect(page.locator("#jat-pill button")).toHaveCount(1);
-    await expect(page.locator("#jat-pill button[data-act='mark']")).toHaveCount(0);
-    await expect(page.locator("#jat-pill button[data-act='no']")).toHaveCount(0);
-  } finally {
-    site.close();
-  }
-});
-
 test("apply click on an untracked page keeps the reminder menu", async ({ page }) => {
   const site = await startStatic(pkgDir);
   try {

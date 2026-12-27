@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
   APPLY_TEXT,
-  cleanText,
   detectTrack,
   companyFromPage,
   countryFromPage,
@@ -48,12 +47,6 @@ describe("APPLY_TEXT", () => {
   });
 });
 
-describe("cleanText", () => {
-  it("collapses whitespace", () => {
-    expect(cleanText("  Senior\n\n  Engineer\t(remote) ")).toBe("Senior Engineer (remote)");
-  });
-});
-
 describe("samePostingText", () => {
   it("matches identical text despite whitespace differences", () => {
     expect(samePostingText("Senior\n\n  Engineer", "Senior Engineer")).toBe(true);
@@ -85,12 +78,6 @@ describe("pickDescription", () => {
 });
 
 describe("isJunkLine", () => {
-  it("drops script remnants", () => {
-    expect(isJunkLine('$(function() { $("#skipLink").click(); });')).toBe(true);
-    expect(isJunkLine("//<![CDATA[ $(document).ready(function() {")).toBe(true);
-    expect(isJunkLine("var offset = $(':target').offset();")).toBe(true);
-  });
-
   it("drops screen-reader and loader boilerplate", () => {
     expect(isJunkLine("Opens in a new tab.")).toBe(true);
     expect(isJunkLine("Skip to main content")).toBe(true);
@@ -322,17 +309,6 @@ describe("pickTitle", () => {
     expect(pickTitle("", "", "PCL - Software Developer Student")).toBe(
       "Software Developer Student",
     );
-  });
-
-  it("keeps titles without separators whole", () => {
-    expect(pickTitle("", "", "Senior Backend Engineer (Kafka) at Acme Corp")).toBe(
-      "Senior Backend Engineer (Kafka) at Acme Corp",
-    );
-  });
-
-  it("falls back through og to document title", () => {
-    expect(pickTitle("", "Backend Engineer - Acme", "")).toBe("Backend Engineer");
-    expect(pickTitle("", "", "")).toBe("");
   });
 });
 

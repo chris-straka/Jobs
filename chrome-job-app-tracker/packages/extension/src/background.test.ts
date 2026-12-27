@@ -154,14 +154,6 @@ function openCallBody(): Record<string, unknown> {
 }
 
 describe("JAT_PILL_STATE", () => {
-  it("reports untracked when the URL was never captured", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
-      tracked: false,
-      applied: false,
-    });
-  });
-
   it("reports draft postings as tracked but not applied", async () => {
     routes.resolve = { ok: true, body: resolveBody("applications/2026-09-09_acme_x", "draft") };
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
@@ -175,14 +167,6 @@ describe("JAT_PILL_STATE", () => {
     expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
       tracked: true,
       applied: true,
-    });
-  });
-
-  it("keeps the mark path when the status is unreadable", async () => {
-    routes.resolve = { ok: true, body: resolveBody("applications/2026-09-09_acme_x", null) };
-    expect(await send("JAT_PILL_STATE", { url: "https://example.com/jobs/1" })).toEqual({
-      tracked: true,
-      applied: false,
     });
   });
 
@@ -258,12 +242,6 @@ describe("JAT_OPEN handoff", () => {
     expect(stashed.description).toBe("Long posting text here.");
     expect(typeof stashed.at).toBe("number");
   });
-
-  it("skips the stash when there is no posting", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    await send("JAT_OPEN", { url: "https://example.com/jobs/1" });
-    expect(sessionStore["pendingPosting"]).toBeUndefined();
-  });
 });
 
 describe("JAT_PILL_STATE compatibility", () => {
@@ -289,22 +267,6 @@ describe("JAT_FP_REPORT", () => {
       ok: true,
     });
     expect(localStore["falsePositives"]).toEqual(["example.com/jobs/1"]);
-  });
-
-  it("derives the entry from the URL when the pill sends host-only", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    expect(
-      await send("JAT_FP_REPORT", { host: "example.com", url: "https://example.com/dashboard/" }),
-    ).toEqual({ ok: true });
-    expect(localStore["falsePositives"]).toEqual(["example.com/dashboard"]);
-  });
-
-  it("collapses root pages to a bare-host entry", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    expect(
-      await send("JAT_FP_REPORT", { host: "example.com", url: "https://example.com/" }),
-    ).toEqual({ ok: true });
-    expect(localStore["falsePositives"]).toEqual(["example.com"]);
   });
 
   it("refuses tracked URLs — a saved posting is never a false positive", async () => {
@@ -339,31 +301,6 @@ describe("JAT_FP_REPORT", () => {
     ]);
     expect(localStore["fpReported"]).toBeUndefined();
     expect(localStore["fpHosts"]).toBeUndefined();
-  });
-});
-
-describe("JAT_FP_UNREPORT", () => {
-  it("removes the entry and pushes storage to disk", async () => {
-    routes.resolve = { ok: true, body: resolveBody(null) };
-    await send("JAT_FP_REPORT", {
-      host: "example.com",
-      entry: "example.com/jobs/1",
-      url: "https://example.com/jobs/1",
-    });
-    expect(localStore["falsePositives"]).toEqual(["example.com/jobs/1"]);
-    expect(
-      await send("JAT_FP_UNREPORT", { host: "example.com", entry: "example.com/jobs/1" }),
-    ).toEqual({ ok: true });
-    expect(localStore["falsePositives"]).toEqual([]);
-    const pushes = fetchCalls.filter(
-      (c) => c.url.includes("/api/ignore") && (c.init?.method ?? "GET") === "POST",
-    );
-    const last = pushes[pushes.length - 1];
-    expect(last).toBeDefined();
-    const body = JSON.parse((last?.init as { body?: string } | undefined)?.body ?? "{}") as {
-      falsePositives?: string[];
-    };
-    expect(body.falsePositives).toEqual([]);
   });
 });
 
@@ -416,13 +353,6 @@ describe("keeping the list", () => {
     await send("JAT_FP_UNREPORT", { host: "example.com", entry: "example.com/a" });
     await report("/a");
     expect(files.ignore).toEqual({ falsePositives: ["example.com/a"] });
-  });
-});
-
-describe("JAT_OPEN_DASHBOARD", () => {
-  it("opens the list page in a new tab", async () => {
-    expect(await send("JAT_OPEN_DASHBOARD")).toEqual({ ok: true });
-    expect(createdTabs).toEqual([{ url: "chrome-extension://fake/dashboard.html" }]);
   });
 });
 

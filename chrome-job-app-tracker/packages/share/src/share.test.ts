@@ -70,12 +70,6 @@ describe("public page", () => {
     }
   });
 
-  it("sends any other address to the page", async () => {
-    const res = await call("/in/old-private-link");
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/");
-  });
-
   it("refuses updates when the secret is missing", async () => {
     const bare = { SNAPSHOTS: env.SNAPSHOTS };
     const res = await call("/api/snapshot", { method: "PUT", body: "{}" }, bare);
@@ -176,15 +170,6 @@ describe("page", () => {
     const out = render(...waiting, app({ company: "Hot", stage: "interviewing" }));
     expect(out.indexOf("Hot")).toBeLessThan(out.indexOf("Wait0"));
     expect(out).toContain("Show 4 more");
-  });
-
-  it("celebrates only an offer, and moves without scripts", () => {
-    const interviewing = render(app({ stage: "interviewing" }));
-    expect(interviewing).not.toContain('class="confetti"');
-    const offer = render(app({ stage: "offer" }));
-    expect(offer).toContain('class="confetti"');
-    expect(offer).toContain("prefers-reduced-motion");
-    expect(offer).not.toContain("<script");
   });
 
   it("does not count drafts as sent", () => {

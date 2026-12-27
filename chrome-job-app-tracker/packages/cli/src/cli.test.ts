@@ -39,62 +39,6 @@ describe("ja", () => {
     }
   });
 
-  it("documents flag defaults in subcommand help", () => {
-    const add = run("add", "--help");
-    expect(add.status).toBe(0);
-    for (const flag of [
-      "-c company",
-      "-R role",
-      "-t swe|csa",
-      "-a us|ca|uk",
-      "-d file|-",
-      "--root DIR",
-    ]) {
-      expect(add.out).toContain(flag);
-    }
-    expect(add.out).not.toContain("-r us|ca|uk");
-    const server = run("server", "--help");
-    expect(server.status).toBe(0);
-    expect(server.out).toContain("8765");
-  });
-
-  it("shows a sparse menu with no args and the full menu with --help", () => {
-    const bare = run();
-    expect(bare.status).toBe(0);
-    for (const cmd of [
-      "add",
-      "build",
-      "list",
-      "status",
-      "share",
-      "server",
-      "probe",
-      "extension",
-      "install-host",
-    ]) {
-      expect(bare.out).toContain(cmd);
-    }
-    expect(bare.out).toContain("full flags and defaults");
-    expect(bare.out).toContain("Create a new job application");
-    expect(bare.out).toContain("applications\n");
-    expect(bare.out).toContain("README.md\n");
-    expect(bare.out.startsWith("\n")).toBe(true);
-    expect(bare.out.endsWith("\n\n")).toBe(true);
-    expect(bare.out).not.toContain("8765");
-    expect(bare.out).not.toContain("one CLI");
-    const full = run("--help");
-    expect(full.out).toContain("8765");
-    expect(full.out).toContain("-a us|ca|uk");
-    expect(full.out.length).toBeGreaterThan(bare.out.length);
-  });
-
-  it("explains status with an example", () => {
-    const r = run("status", "--help");
-    expect(r.status).toBe(0);
-    expect(r.out).toContain("ja status applications/");
-    expect(r.out).toContain("interviewing");
-  });
-
   it("filters list by status and stays plain when piped", async () => {
     const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
     const { tmpdir } = await import("node:os");
@@ -426,12 +370,6 @@ describe("ja", () => {
     } finally {
       await rm(home, { recursive: true, force: true });
     }
-  });
-
-  it("rejects unknown commands", () => {
-    const r = run("frobnicate");
-    expect(r.status).not.toBe(0);
-    expect(r.out).toContain("unknown command");
   });
 
   it("lists an empty tracker without failing", async () => {

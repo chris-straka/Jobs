@@ -462,10 +462,6 @@ export function restoreLinkedInClean(root: ParentNode, group: LinkedInCleanGroup
   }
 }
 
-export function allGroupsOff(settings: LinkedInCleanSettings): boolean {
-  return GROUP_IDS.every((g) => !settings[g]);
-}
-
 /**
  * Loading placeholders. Class fragments (LinkedIn hashes the rest) plus
  * aria-busy regions. Case-insensitive matching is CSS-wide and works in

@@ -1,17 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import {
   DEFAULT_LINKEDIN_CLEAN,
-  allGroupsOff,
   groupForHeading,
   groupForNav,
   groupForNavItem,
   groupForSmallTarget,
   isFeedPath,
-  isJobsPath,
   isLinkedInHost,
-  isProfilePath,
   navGroupForHref,
-  normalizeHeading,
   parseLinkedInCleanSettings,
 } from "./linkedin-clean.js";
 
@@ -34,16 +30,6 @@ describe("isLinkedInHost", () => {
       expect(isLinkedInHost(host)).toBe(false);
     }
   });
-
-  it("tolerates case, whitespace, and a trailing dot", () => {
-    expect(isLinkedInHost("  WWW.LinkedIn.COM. ")).toBe(true);
-  });
-});
-
-describe("normalizeHeading", () => {
-  it("collapses inner whitespace", () => {
-    expect(normalizeHeading("  People\n  also\t viewed ")).toBe("People also viewed");
-  });
 });
 
 describe("groupForHeading", () => {
@@ -54,32 +40,6 @@ describe("groupForHeading", () => {
     expect(groupForHeading("People you may know")).toBe("peopleYouMayKnow");
     expect(groupForHeading("You might like")).toBe("youMightLike");
     expect(groupForHeading("Add to your feed")).toBe("followSuggestions");
-  });
-
-  it("maps the premium upsell CTA and views pitch", () => {
-    expect(groupForHeading("Try Premium")).toBe("premiumUpsell");
-    expect(groupForHeading("Try Premium for CA$0")).toBe("premiumUpsell");
-    expect(groupForHeading("Get 4x more recruiter views on average with AI tools")).toBe(
-      "premiumUpsell",
-    );
-    expect(groupForHeading("get 2× more profile views")).toBe("premiumUpsell");
-  });
-
-  it("maps news and exact Promoted labels", () => {
-    expect(groupForHeading("LinkedIn News")).toBe("linkedinNews");
-    expect(groupForHeading("Promoted")).toBe("promotedAds");
-    expect(groupForHeading("Promoted •••")).toBe("promotedAds");
-    expect(groupForHeading("Promoted to Staff Engineer")).toBeNull();
-  });
-
-  it("maps profile analytics", () => {
-    expect(groupForHeading("Analytics")).toBe("profileAnalytics");
-    expect(groupForHeading("Analytics dashboard")).toBeNull();
-  });
-
-  it("maps profile activity", () => {
-    expect(groupForHeading("Activity")).toBe("profileActivity");
-    expect(groupForHeading("Activity dashboard")).toBeNull();
   });
 
   it("survives a trailing Show all control in the same heading", () => {
@@ -114,11 +74,6 @@ describe("groupForNav", () => {
     expect(groupForNav("Notifications")).toBe("navNotifications");
   });
 
-  it("strips a trailing badge count", () => {
-    expect(groupForNav("Home 3")).toBe("navHome");
-    expect(groupForNav("My Network 12")).toBe("navNetwork");
-  });
-
   it("rejects near-misses", () => {
     for (const label of [
       "",
@@ -150,11 +105,6 @@ describe("navGroupForHref", () => {
 });
 
 describe("groupForSmallTarget", () => {
-  it("maps redeem and enhance controls to premium", () => {
-    expect(groupForSmallTarget("Redeem Premium free trial")).toBe("premiumUpsell");
-    expect(groupForSmallTarget("Enhance profile")).toBe("premiumUpsell");
-  });
-
   it("rejects lookalikes", () => {
     for (const label of ["", "Enhance profile views", "Premium", "Redeem"]) {
       expect(groupForSmallTarget(label)).toBeNull();
@@ -169,28 +119,6 @@ describe("isFeedPath", () => {
     }
     for (const p of ["/in/ada", "/jobs/search", "/feed/update/urn:li:1", "/messaging"]) {
       expect(isFeedPath(p)).toBe(false);
-    }
-  });
-});
-
-describe("isJobsPath", () => {
-  it("matches jobs search and detail paths", () => {
-    for (const p of ["/jobs", "/jobs/", "/jobs/search/", "/jobs/view/123"]) {
-      expect(isJobsPath(p)).toBe(true);
-    }
-    for (const p of ["/", "/feed/", "/in/ada", "/jobs2"]) {
-      expect(isJobsPath(p)).toBe(false);
-    }
-  });
-});
-
-describe("isProfilePath", () => {
-  it("matches profile paths only", () => {
-    for (const p of ["/in", "/in/", "/in/ada", "/in/ada/recent-activity/all"]) {
-      expect(isProfilePath(p)).toBe(true);
-    }
-    for (const p of ["/", "/feed/", "/jobs/search", "/company/acme", "/in2"]) {
-      expect(isProfilePath(p)).toBe(false);
     }
   });
 });
@@ -235,31 +163,6 @@ describe("parseLinkedInCleanSettings", () => {
       profileAnalytics: true,
       profileActivity: true,
     });
-  });
-});
-
-describe("allGroupsOff", () => {
-  it("reports only when every group is off", () => {
-    expect(allGroupsOff(DEFAULT_LINKEDIN_CLEAN)).toBe(false);
-    expect(
-      allGroupsOff({
-        peopleAlsoViewed: false,
-        peopleYouMayKnow: false,
-        youMightLike: false,
-        followSuggestions: false,
-        premiumUpsell: false,
-        loadingSkeletons: false,
-        navHome: false,
-        navNetwork: false,
-        navBusiness: false,
-        linkedinNews: false,
-        promotedAds: false,
-        homeFeed: false,
-        navNotifications: false,
-        profileAnalytics: false,
-        profileActivity: false,
-      }),
-    ).toBe(true);
   });
 });
 

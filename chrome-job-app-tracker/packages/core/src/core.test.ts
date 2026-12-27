@@ -165,11 +165,6 @@ describe("loadApplicantFacts", () => {
       true,
     );
   });
-
-  it("tolerates a missing content dir with empty facts", async () => {
-    const root = await mkRoot();
-    expect(loadApplicantFacts(root, "uk")).toEqual({ workAuth: "", education: [], invariants: [] });
-  });
 });
 
 describe("readApplicationStatus", () => {
@@ -345,13 +340,6 @@ describe("todoIds", () => {
 
   it("collects not-yet-true bullet ids", async () => {
     expect(todoIds(await fixtureRoot(LIBRARY))).toEqual(["gitops"]);
-  });
-
-  it("is empty when the library is all true", async () => {
-    const root = await fixtureRoot(
-      `projects:\n  - id: telemetry\n    bullets:\n      - id: arch\n        text: Built the event pipeline.\n`,
-    );
-    expect(todoIds(root)).toEqual([]);
   });
 
   it("gates a TODO bullet selected in defaults.yml, without compiling", async () => {

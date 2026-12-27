@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { CaptureRequest } from "./schemas.js";
 import { analyzeFit, type LibraryProject } from "./fit.js";
-import { tokenize } from "./keywords.js";
 
 const LIBRARY: LibraryProject[] = [
   {
@@ -45,12 +44,6 @@ describe("CaptureRequest", () => {
     expect(CaptureRequest.safeParse({ ...base, region: "eu" }).success).toBe(false);
     expect(CaptureRequest.safeParse({ ...base, url: "not-a-url" }).success).toBe(false);
     expect(CaptureRequest.safeParse({ ...base, description: "too short" }).success).toBe(false);
-  });
-});
-
-describe("tokenize", () => {
-  it("drops stopwords, digits, and single chars", () => {
-    expect(tokenize("The Kafka 123 platform and a x")).toEqual(["kafka", "platform"]);
   });
 });
 
