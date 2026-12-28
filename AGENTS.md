@@ -81,7 +81,8 @@ point. Fix what the checklist finds yourself; Chris shouldn't have to.
    Read it aloud: if it sounds odd, small, or like boasting, rewrite it.
 5. **Honest number.** Prefer one. Say when it comes from a test or simulation,
    and be able to answer "compared with what?". A speed-up from skipping work
-   that was already done, like a cached rerun, doesn't count.
+   that was already done, like a cached rerun, doesn't count. Neither does
+   improving on a first version that was simply broken ("from 0 to 703").
 6. **Survives the follow-up.** Chris could explain it for five minutes, and the
    project's README or history backs it up. Check there before writing it.
 
