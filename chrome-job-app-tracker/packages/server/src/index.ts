@@ -28,12 +28,10 @@ import {
   parseFalsePositives,
   pushShare,
   readFalsePositives,
-  readPoints,
   readSavedDescription,
   removeApplication,
   resumePdfPath,
   resumePicture,
-  savePoints,
   setApplicationStatus,
   writeFalsePositives,
 } from "@jat/core";
@@ -42,7 +40,7 @@ import { autoDraftEnabled } from "./draft.js";
 import { changeResume, editOptions, rewordOptions } from "./edit.js";
 import { modelConfigFromEnv } from "./model.js";
 import { readJob } from "./read.js";
-import { postingPoints, tailorResume } from "./tailor.js";
+import { tailorResume } from "./tailor.js";
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 
@@ -53,8 +51,6 @@ const BODY_LIMIT = 2 * 1024 * 1024;
 const progress = new Map<string, { stage: string; at: number }>();
 /** In-flight model runs by clientId, so POST /api/cancel can kill them. */
 const runs = new Map<string, AbortController>();
-/** Folders whose notes are still being written. */
-const writingNotes = new Set<string>();
 const PROGRESS_TTL_MS = 10 * 60 * 1000;
 
 /**
@@ -70,17 +66,6 @@ export function idleTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return DEFAULT_IDLE_TIMEOUT_MS;
   return n;
-}
-
-/** Adds the posting's points when they are ready; the resume doesn't wait for them. */
-function writePoints(root: string, folder: string, description: string): void {
-  writingNotes.add(folder);
-  void postingPoints(description)
-    .then((points) => savePoints(root, folder, points))
-    .catch((err: unknown) => {
-      console.error(`notes failed for ${folder}:`, err instanceof Error ? err.message : err);
-    })
-    .finally(() => writingNotes.delete(folder));
 }
 
 function formatIdle(ms: number): string {
@@ -176,8 +161,6 @@ function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerRes
   if (url.pathname === "/api/saved") {
     const saved: SavedResponse = {
       resume: pdf !== null,
-      points: readPoints(root, folder.data),
-      writing: writingNotes.has(folder.data),
     };
     sendPrivate(res, "application/json", JSON.stringify(saved));
   } else if (pdf && url.pathname === "/api/saved/edit") {
@@ -235,7 +218,7 @@ export function startServer(
     idleTimer = undefined;
     // Never die mid-capture: an open request, a registered model run, or
     // a fresh progress stage means someone is still working.
-    if (inFlight > 0 || runs.size > 0 || writingNotes.size > 0) {
+    if (inFlight > 0 || runs.size > 0) {
       armIdle();
       return;
     }
@@ -445,7 +428,6 @@ export function startServer(
                 );
                 build = made.build;
                 if (!build.ok) throw new Error(build.lines.join(" ").trim());
-                writePoints(root, folder, description);
               } catch (err) {
                 // All or nothing: a save without its tailored resume leaves no
                 // folder and no tracker row, so the next try starts clean.

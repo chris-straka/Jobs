@@ -543,41 +543,6 @@ async function prefill(): Promise<void> {
   }
 }
 
-/** Opener link for a saved folder, shared by the result and saved states. */
-/**
- * The finished resume and its notes, loaded before anything is shown so the
- * view opens once at its full size.
- *
- * @returns false when there is nothing to show
- */
-const NOTES_POLL_MS = 2000;
-let notesTimer: number | undefined;
-
-/** Shows the notes there are, and fills in the rest when they are written. */
-function showNotes(folder: string, saved: SavedResponse): void {
-  const title = document.createElement("h2");
-  title.textContent = "From the posting";
-  const list = document.createElement("ul");
-  for (const point of saved.points) {
-    const item = document.createElement("li");
-    item.textContent = point;
-    list.append(item);
-  }
-  const some = saved.points.length > 0 || saved.writing;
-  el("notes").replaceChildren(...(some ? [title, list] : []));
-  if (!saved.writing) return;
-  const wait = document.createElement("p");
-  wait.textContent = "Reading the posting…";
-  el("notes").append(wait);
-  notesTimer = window.setTimeout(() => {
-    fetch(`${serverBase()}/api/saved?folder=${encodeURIComponent(folder)}`, {
-      signal: AbortSignal.timeout(5000),
-    })
-      .then(async (res) => showNotes(folder, SavedResponse.parse(await res.json())))
-      .catch(() => wait.remove()); // server gone: the resume still stands
-  }, NOTES_POLL_MS);
-}
-
 /** Makes the summary and each bullet on the resume's picture clickable. */
 async function showSpots(folder: string): Promise<void> {
   const page = el("page");
@@ -597,16 +562,51 @@ async function showSpots(folder: string): Promise<void> {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "spot";
-    button.title = "Change this";
-    button.setAttribute("aria-label", `Change: ${spot.text}`);
+    const why = spot.quote
+      ? `Posting: “${spot.quote}”`
+      : spot.proof
+        ? "Backs up your summary"
+        : "Nothing in the posting asks for this";
+    button.setAttribute("aria-label", `Change: ${spot.text} (${why})`);
+    const tell = (): void => {
+      if (!el("editor").hidden) return;
+      el("why").textContent = why;
+      el("why").hidden = false;
+      putBeside(el("why"), spot, edit.side, 0.1);
+    };
+    const hush = (): void => void (el("why").hidden = true);
+    button.addEventListener("mouseenter", tell);
+    button.addEventListener("focus", tell);
+    button.addEventListener("mouseleave", hush);
+    button.addEventListener("blur", hush);
     const share = (n: number): string => `${(n * 100).toFixed(3)}%`;
     button.style.top = share(spot.top);
     button.style.height = share(spot.bottom - spot.top);
     button.style.left = share(edit.side);
     button.style.width = share(1 - 2 * edit.side);
-    button.addEventListener("click", () => openEditor(folder, spot, edit, button));
+    button.addEventListener("click", () => {
+      hush();
+      if (button.classList.contains("on")) closeEditor();
+      else openEditor(folder, spot, edit, button);
+    });
     page.append(button);
   }
+}
+
+/** Under a part of the resume, or above it when `need` of the page isn't left below. */
+function putBeside(
+  box: HTMLElement,
+  spot: EditResponse["spots"][number],
+  side: number,
+  need: number,
+): void {
+  const share = (n: number): string => `${(n * 100).toFixed(3)}%`;
+  const below = 1 - spot.bottom >= need;
+  box.style.left = share(side);
+  box.style.maxWidth = share(1 - 2 * side);
+  box.style.top = below ? `calc(${share(spot.bottom)} + 8px)` : "auto";
+  box.style.bottom = below ? "auto" : `calc(${share(1 - spot.top)} + 8px)`;
+  box.style.maxHeight = `calc(${share(below ? 1 - spot.bottom : spot.top)} - 20px)`;
 }
 
 let rewording: AbortController | undefined;
@@ -615,10 +615,10 @@ function closeEditor(): void {
   rewording?.abort();
   document.querySelector(".spot.on")?.classList.remove("on");
   el("editor").hidden = true;
-  el("notes").hidden = false;
+  el("why").hidden = true;
 }
 
-/** Shown in place of the notes: reword the part, or swap in approved wording. */
+/** Opens beside the part: reword it, or swap in approved wording. */
 function openEditor(
   folder: string,
   spot: EditResponse["spots"][number],
@@ -638,10 +638,6 @@ function openEditor(
     return node;
   };
   const isSummary = spot.part === "summary";
-  const back = make("button", "back", "‹ Back");
-  back.type = "button";
-  back.addEventListener("click", closeEditor);
-
   const box = make("textarea", "wording");
   box.value = spot.text;
   box.setAttribute("aria-label", isSummary ? "Summary" : "Bullet");
@@ -726,7 +722,7 @@ function openEditor(
             choice(t, "", () => {
               box.value = t;
               changed();
-              document.querySelector("aside")!.scrollTop = 0;
+              el("editor").scrollTop = 0;
               save.focus();
             }),
           ),
@@ -745,11 +741,11 @@ function openEditor(
   }
 
   const editor = el("editor");
-  editor.replaceChildren(back, box, save, hint, problem, asks, list);
+  editor.replaceChildren(box, save, hint, problem, asks, list);
   if (spot.proof) hint.before(make("p", "hint", "Your summary relies on this one."));
-  el("notes").hidden = true;
   editor.hidden = false;
-  document.querySelector("aside")!.scrollTop = 0;
+  editor.scrollTop = 0;
+  putBeside(editor, spot, edit.side, 0.5);
 }
 
 async function loadSaved(folder: string): Promise<boolean> {
@@ -768,8 +764,6 @@ async function loadSaved(folder: string): Promise<boolean> {
     const link = el("resume") as HTMLAnchorElement;
     link.href = `${serverBase()}/api/saved/resume.pdf${query}`;
     link.replaceChildren(img);
-    window.clearTimeout(notesTimer);
-    showNotes(folder, saved);
     void showSpots(folder);
     return true;
   } catch {
@@ -777,7 +771,7 @@ async function loadSaved(folder: string): Promise<boolean> {
   }
 }
 
-/** Swap the form for what was saved: the resume beside its notes. */
+/** Swap the form for what was saved: the resume. */
 async function showSaved(
   folder: string,
   view: { title: string; mark: boolean; markHint: string; applied?: boolean; buildError?: string },
@@ -788,6 +782,7 @@ async function showSaved(
   el("empty-state").hidden = true;
   el("result-title").textContent = view.title;
   el("result").classList.toggle("fail", failed);
+  el("result").classList.toggle("applied", view.applied === true);
   el("build-line").hidden = !failed;
   el("build-line").textContent = "Build failed";
   el("build-output").hidden = !failed;
@@ -1116,6 +1111,9 @@ async function markApplied(): Promise<void> {
   const mark = el("mark-applied") as HTMLButtonElement;
   mark.textContent = "Marked applied ✓";
   mark.disabled = true;
+  // Sent, so it stays as it is.
+  closeEditor();
+  document.querySelectorAll(".spot").forEach((s) => s.remove());
 }
 
 /**
@@ -1161,7 +1159,9 @@ function initFrame(): void {
   el("close").addEventListener("click", () => tellPage({ jat: "close" }));
   document.addEventListener("keydown", (ev) => {
     // Mid-save, Escape would hide a run that can't be seen again.
-    if (ev.key === "Escape" && !saving) tellPage({ jat: "close" });
+    if (ev.key !== "Escape" || saving) return;
+    if (el("editor").hidden) tellPage({ jat: "close" });
+    else closeEditor();
   });
 }
 
@@ -1226,6 +1226,12 @@ function init(): void {
   });
   el("save").addEventListener("click", () => void save());
   el("mark-applied").addEventListener("click", () => void markApplied());
+  // The paper opens the PDF, except to put away an open editor.
+  el("resume").addEventListener("click", (ev) => {
+    if (el("editor").hidden) return;
+    ev.preventDefault();
+    closeEditor();
+  });
   el("copy-srv").addEventListener("click", () => void (serverOnline ? copyStop() : copyStart()));
   el("health").addEventListener("click", () => {
     if (!nativeWorks) return;

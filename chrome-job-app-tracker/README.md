@@ -23,9 +23,9 @@ Two parts, one thin and one doing the work:
   in: simple rules at once, then the model corrects them a second or two later
   (`POST /api/read`). It shows a box for the posting text only when the page had
   none to read. It validates with Zod and POSTs to the local server. When the
-  resume is done it widens to show it, and the notes fill in beside it a little
-  later: a short list of what the posting itself specifies, such as how to apply. Click the summary or
-  a bullet on the resume to swap in other approved wording or reword it. Opening a saved posting shows the same. Any site could
+  resume is done it shows just that. Hover over the summary or
+  a bullet to see the posting's words it answers; click to swap in other
+  approved wording or reword it. Opening a saved posting shows the same. Any site could
   try to frame the form, so it stays blank without a one-time key that only the
   content script gets. Nothing in the browser writes files: browsers don't allow
   that.
@@ -56,8 +56,9 @@ when one is swapped, unless you worded the summary yourself.
 
 ### Changing a resume
 
-Clicking a part of the resume opens an editor in place of the notes
-(`packages/server/src/edit.ts`). Swap offers approved wording, runners-up from
+Clicking a part of the resume opens an editor beside it
+(`packages/server/src/edit.ts`). The reasons shown on hover are quotes the model
+gave when it chose; one the posting doesn't contain is dropped. Swap offers approved wording, runners-up from
 tailoring first (`ranked.json` in the application's folder). Reword asks the
 model for versions that use only that project's facts; one goes on the resume
 only when you save it. A reworded bullet changes in `content/projects.yml`, so
@@ -210,12 +211,11 @@ applied; that takes about 0.3 s, and it stops itself after 3 idle hours. A serve
 started with `ja server` runs until you stop it.
 The popup shows a health dot plus copy buttons for both commands (the start
 command is built from the repo root the server reports, so it stays correct).
-Each save writes a tailored, one-page `resume.typ` and notes from the posting. The
+Each save writes a tailored, one-page `resume.typ`. The
 model only chooses; every word on the resume comes from `content/`: bullets from
 `projects.yml`, skills from `skills.yml`, and the summary from `summaries.yml`,
 whose `backed_by` bullets always go on the page with it. Preferences the model
-should follow when choosing go in `content/tailoring.md`. The notes are the
-model's own wording, so check them.
+should follow when choosing go in `content/tailoring.md`.
 
 Automatic start and one-click start/stop (optional): `packages/native-host/install.sh --id <id>`
 registers this checkout as Chrome's native-messaging host; `ja install-host`
@@ -224,7 +224,7 @@ buttons and hides them again if the host is missing — copy buttons are always
 the fallback. `install.sh uninstall` removes it.
 
 Endpoints: `GET /health`, `POST /api/capture`, `GET /api/resolve?url=…`,
-`POST /api/status`, `GET /api/saved` (the resume and notes, which no web page may read), `POST /api/read` (see `CaptureRequest`/`StatusRequest` in
+`POST /api/status`, `GET /api/saved` (the resume, which no web page may read), `POST /api/read` (see `CaptureRequest`/`StatusRequest` in
 `packages/shared/src/schemas.ts`).
 
 ## Fair-use note

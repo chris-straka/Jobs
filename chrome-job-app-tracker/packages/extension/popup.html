@@ -418,9 +418,9 @@
         font-weight: 600;
       }
 
-      /* The result: a line that says so, then the resume beside its notes. */
+      /* The result: the resume, and nothing else. */
       .wide body {
-        width: 800px;
+        width: 620px;
         height: 600px;
         padding: 0;
       }
@@ -435,34 +435,45 @@
       .wide :is(#li-clean, footer, #host-hint, #copy-row) {
         display: none;
       }
-      /* The paper runs edge to edge down the left; everything else is beside it. */
-      .wide #result {
-        display: grid;
-        grid-template:
-          "sheet head" auto
-          "sheet side" minmax(0, 1fr) / min(max(520px, 100vh * 8.5 / 11), 100vw - 300px) minmax(
-            0,
-            1fr
-          );
+      .wide :is(#result, #result-body) {
         height: 100%;
-      }
-      .wide #result-body {
-        display: contents;
       }
       .wide #status {
         position: fixed;
-        right: 20px;
         bottom: 16px;
-        max-width: 320px;
+        left: 50%;
+        margin: 0;
+        padding: 8px 14px;
+        color: var(--fg);
+        background: var(--bg);
+        border-radius: 10px;
+        translate: -50%;
       }
       #result-head {
         display: flex;
         align-items: center;
         gap: 10px;
       }
+      /* In the paper's top margin, clear of the name. */
       .wide #result-head {
-        grid-area: head;
-        padding: 16px 20px;
+        position: fixed;
+        top: 14px;
+        right: 14px;
+        z-index: 2;
+      }
+      .wide #result:not(.applied) #result-title,
+      .wide #tick {
+        display: none;
+      }
+      .wide #result-title {
+        color: #1b7f4d;
+      }
+      .wide #result-actions #close {
+        color: #3a4350;
+        background: #eef0f3;
+      }
+      .wide #result-actions #close:hover {
+        background: #dfe3e8;
       }
       #tick {
         display: grid;
@@ -515,7 +526,7 @@
         border-radius: 10px;
       }
       #sheet {
-        grid-area: sheet;
+        height: 100%;
         overflow: auto;
         background: #fff;
         scrollbar-width: thin;
@@ -528,13 +539,6 @@
       #resume img {
         display: block;
         width: 100%;
-      }
-      /* The notes or the editor. */
-      aside {
-        grid-area: side;
-        padding: 0 20px 20px;
-        overflow: auto;
-        scrollbar-width: thin;
       }
       #page {
         position: relative;
@@ -569,26 +573,31 @@
         background: rgb(240 160 32 / 0.16);
         outline-color: rgb(240 160 32 / 0.8);
       }
-      #editor .back {
-        display: block;
-        width: auto;
-        padding: 4px 8px 4px 0;
-        margin-bottom: 8px;
-        font: inherit;
-        font-weight: 600;
-        color: var(--muted);
-        background: none;
-        border: 0;
-        cursor: pointer;
-      }
-      #editor .back:hover {
+      #why,
+      #editor {
+        position: absolute;
+        z-index: 1;
         color: var(--fg);
-        background: none;
+        background: var(--bg);
+        box-shadow: 0 10px 34px rgb(0 0 0 / 0.32);
+      }
+      #why {
+        padding: 8px 12px;
+        font-size: 13px;
+        border-radius: 10px;
+        pointer-events: none;
+      }
+      #editor {
+        width: 100%;
+        padding: 12px;
+        overflow: auto;
+        border-radius: 14px;
+        scrollbar-width: thin;
       }
       #editor .wording {
         display: block;
         width: 100%;
-        min-height: 96px;
+        min-height: 64px;
         padding: 10px 12px;
         font: inherit;
         line-height: 1.5;
@@ -618,10 +627,13 @@
       .asks {
         display: flex;
         gap: 8px;
-        margin: 12px 0;
+        margin-top: 8px;
       }
       .asks button[aria-pressed="true"] {
         background: var(--border);
+      }
+      .choices:not(:empty) {
+        margin-top: 8px;
       }
       .choices {
         display: grid;
@@ -656,30 +668,6 @@
         display: block;
         font-size: 12px;
         font-weight: 600;
-        color: var(--muted);
-      }
-      #notes h2 {
-        margin: 4px 0 12px;
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--muted);
-      }
-      #notes ul,
-      #notes p {
-        margin: 0;
-        padding: 0;
-        font-size: 14px;
-      }
-      #notes p {
-        color: var(--muted);
-      }
-      #notes ul {
-        padding-left: 18px;
-      }
-      #notes li {
-        margin-bottom: 12px;
-      }
-      #notes li::marker {
         color: var(--muted);
       }
       #result-actions {
@@ -922,12 +910,12 @@
         <pre id="build-output" hidden></pre>
         <div id="result-body" hidden>
           <div id="sheet">
-            <div id="page"><a id="resume" target="_blank" title="Open the PDF"></a></div>
+            <div id="page">
+              <a id="resume" target="_blank" aria-label="Open the PDF"></a>
+              <div id="why" role="tooltip" hidden></div>
+              <div id="editor" hidden></div>
+            </div>
           </div>
-          <aside>
-            <div id="notes"></div>
-            <div id="editor" hidden></div>
-          </aside>
         </div>
       </div>
       <div id="progress" hidden><i></i></div>

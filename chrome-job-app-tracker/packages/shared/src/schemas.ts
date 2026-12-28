@@ -77,10 +77,6 @@ export type StatusRequest = z.infer<typeof StatusRequest>;
 export const SavedResponse = z.object({
   /** Whether there is a finished PDF. */
   resume: z.boolean(),
-  /** What the posting specifies, worth pointing out. */
-  points: z.array(z.string()),
-  /** More notes are on their way. */
-  writing: z.boolean().default(false),
 });
 export type SavedResponse = z.infer<typeof SavedResponse>;
 
@@ -96,6 +92,8 @@ export const EditResponse = z.object({
       top: z.number(),
       bottom: z.number(),
       text: z.string(),
+      /** What the posting says that this answers. */
+      quote: z.string().optional(),
       /** The summary leans on this bullet. */
       proof: z.boolean(),
     }),

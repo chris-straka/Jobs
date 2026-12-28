@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/pr
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { SavedResponse } from "@jat/shared";
+import type { EditResponse, SavedResponse } from "@jat/shared";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
 
@@ -58,7 +58,7 @@ async function mkFixture(): Promise<string> {
 }
 
 describe("capture end to end", () => {
-  it("uses the approved summary with its proof, fits one page, and adds notes later", async () => {
+  it("uses the approved summary with its proof, fits one page, and says why", async () => {
     const tmp = await mkFixture();
     await writeFile(
       path.join(tmp, "content", "summaries.yml"),
@@ -73,6 +73,8 @@ describe("capture end to end", () => {
       bullets: [
         { project: "telemetry", id: "nope" },
         { project: "nope", id: "arch" },
+        { project: "telemetry", id: "arch", quote: "backend engineer" },
+        { project: "telemetry", id: "api-relay", quote: "Five days in a castle" },
         ...telemetry.map((id) => ({ project: "telemetry", id })),
         ...["mtls", "outbox", "dlq", "tracing"].map((id) => ({ project: "telemetry", id })),
         { project: "hci", id: "prototypes" },
@@ -80,10 +82,6 @@ describe("capture end to end", () => {
       skills: ["Kafka", "Invented", "SQL"],
       // No project on the page shows Rust.
       asked: ["Rust", "Invented", "Kafka"],
-      points: [
-        { point: "Kafka it asks for", quote: JD.slice(0, 20) },
-        { point: "Made up", quote: "five days in a castle" },
-      ],
     };
     process.env.MODEL_API_URL = "http://model.test";
     process.env.MODEL_API_KEY = "k";
@@ -135,19 +133,14 @@ describe("capture end to end", () => {
       // The form shows both; no web page may read them.
       const saved = (rest: string, folder = body.folder): Promise<Response> =>
         fetch(`${base}/api/saved${rest}?folder=${encodeURIComponent(folder)}`);
-      let shown = await saved("");
+      const shown = await saved("");
       expect(shown.headers.get("access-control-allow-origin")).toBeNull();
-      let now = (await shown.json()) as SavedResponse;
-      expect(now.resume).toBe(true);
-      for (let i = 0; now.writing && i < 100; i++) {
-        await new Promise((r) => setTimeout(r, 20));
-        shown = await saved("");
-        now = (await shown.json()) as SavedResponse;
-      }
-      expect(now.points).toEqual(["Kafka it asks for"]);
-      const notesMd = await readFile(path.join(tmp, body.folder, "notes.md"), "utf8");
-      expect(notesMd).toContain("# Acme — Backend Engineer");
-      expect(notesMd).toContain("## From the posting\n- Kafka it asks for");
+      expect(((await shown.json()) as SavedResponse).resume).toBe(true);
+      // Only words the posting really has are given as the reason.
+      const { spots } = (await (await saved("/edit")).json()) as EditResponse;
+      const why = (id: string) => spots.find((s) => s.part === `telemetry:${id}`)?.quote;
+      expect(why("arch")).toBe("backend engineer");
+      expect(why("api-relay")).toBeUndefined();
       const pdf = await saved("/resume.pdf");
       expect(pdf.headers.get("access-control-allow-origin")).toBeNull();
       expect(await pdf.text()).toStartWith("%PDF-");

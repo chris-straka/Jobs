@@ -79,9 +79,13 @@ function open(root: string, folder: string): { typ: string; before: string; choi
 /** What tailoring kept; a resume from before that has nothing. */
 function readRanked(root: string, folder: string, library: LibraryProject[]): Ranked {
   const file = path.join(root, folder, RANKED_FILE);
-  if (!existsSync(file)) return { asked: [], bullets: [] };
+  if (!existsSync(file)) return { asked: [], bullets: [], quotes: {} };
   const kept = JSON.parse(readFileSync(file, "utf8")) as Partial<Ranked>;
-  return { asked: kept.asked ?? [], bullets: knownBullets(kept.bullets, library) };
+  return {
+    asked: kept.asked ?? [],
+    bullets: knownBullets(kept.bullets, library),
+    quotes: kept.quotes ?? {},
+  };
 }
 
 const refOf = (key: string): BulletRef => {
@@ -96,7 +100,8 @@ export function editOptions(root: string, folder: string): EditResponse {
   const ranked = readRanked(root, folder, library);
   const wording = (s: ApprovedSummary): string =>
     summaryFor(s, ranked.asked, [...choice.bullets, ...s.backedBy.map(refOf)], library);
-  const proof = summaries.find((s) => wording(s) === choice.summary)?.backedBy ?? [];
+  const approved = summaries.find((s) => wording(s) === choice.summary);
+  const proof = approved?.backedBy ?? [];
   const { side, spots } = resumeSpots(root, typ);
   const used = new Set(choice.bullets.map(keyOf));
   // The rest of the projects already on the page come after the runners-up.
@@ -108,7 +113,8 @@ export function editOptions(root: string, folder: string): EditResponse {
     side,
     spots: spots.flatMap((s) => {
       const text = s.part === "summary" ? choice.summary : textOf(library, s.part);
-      return text ? [{ ...s, text, proof: proof.includes(s.part) }] : [];
+      const quote = ranked.quotes[s.part === "summary" ? `summary:${approved?.id}` : s.part];
+      return text ? [{ ...s, text, quote, proof: proof.includes(s.part) }] : [];
     }),
     summaries: summaries
       .map((s) => ({ to: s.id, text: wording(s) }))
@@ -176,7 +182,7 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
     if (!build.ok) throw new Error(build.lines.join(" ").trim().slice(0, 200));
     // What was swapped out can always be swapped back in.
     const kept: Ranked = {
-      asked: ranked.asked,
+      ...ranked,
       bullets: [...new Set([...ranked.bullets, ...choice.bullets].map(keyOf))].map(refOf),
     };
     writeFileSync(path.join(root, folder, RANKED_FILE), JSON.stringify(kept));
