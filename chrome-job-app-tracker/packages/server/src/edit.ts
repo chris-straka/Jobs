@@ -4,6 +4,7 @@ import {
   type ApprovedSummary,
   buildResumes,
   loadApplicantFacts,
+  inUse,
   loadLibrary,
   loadSummaries,
   readApplicationStatus,
@@ -83,7 +84,7 @@ function readRanked(root: string, folder: string, library: LibraryProject[]): Ra
   const kept = JSON.parse(readFileSync(file, "utf8")) as Partial<Ranked>;
   return {
     asked: kept.asked ?? [],
-    bullets: knownBullets(kept.bullets, library),
+    bullets: knownBullets(kept.bullets, inUse(library)),
     quotes: kept.quotes ?? {},
   };
 }
@@ -105,7 +106,7 @@ export function editOptions(root: string, folder: string): EditResponse {
   const { side, spots } = resumeSpots(root, typ);
   const used = new Set(choice.bullets.map(keyOf));
   // The rest of the projects already on the page come after the runners-up.
-  const siblings = library
+  const siblings = inUse(library)
     .filter((p) => choice.bullets.some((b) => b.project === p.id))
     .flatMap((p) => p.bullets.map((b) => keyOf({ project: p.id, id: b.id })));
   const offered = [...new Set([...ranked.bullets.map(keyOf), ...siblings])];

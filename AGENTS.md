@@ -80,13 +80,17 @@ point. Fix what the checklist finds yourself; Chris shouldn't have to.
 4. **Plain words.** No jargon from inside a project ("medallion", "twin").
    Read it aloud: if it sounds odd, small, or like boasting, rewrite it.
 5. **Honest number.** Prefer one. Say when it comes from a test or simulation,
-   and be able to answer "compared with what?".
+   and be able to answer "compared with what?". A speed-up from skipping work
+   that was already done, like a cached rerun, doesn't count.
 6. **Survives the follow-up.** Chris could explain it for five minutes, and the
    project's README or history backs it up. Check there before writing it.
 
 **Bullets** start with a strong past-tense verb (built, cut, proved, automated,
 designed), say what the thing does for someone, and cover one point in at most
 two or three printed lines.
+
+Retire a weak or repeated bullet with `retired: true` in `content/projects.yml`
+instead of deleting it. New resumes skip it and saved ones still build.
 
 **Summaries** are one to three sentences and under 50 words:
 

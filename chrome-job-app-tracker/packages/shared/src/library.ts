@@ -1,6 +1,8 @@
 export interface LibraryBullet {
   id: string;
   text: string;
+  /** Kept for saved resumes, never offered for new ones. */
+  retired?: boolean;
 }
 
 export interface LibraryProject {

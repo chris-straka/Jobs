@@ -5,6 +5,7 @@ import {
   type BuildReport,
   type Layout,
   loadApplicantFacts,
+  inUse,
   loadLibrary,
   loadSkills,
   loadSummaries,
@@ -230,7 +231,7 @@ export async function tailorResume(
   const cfg = opts.cfg === undefined ? modelConfigFromEnv() : opts.cfg;
   if (!cfg) throw new Error("the model is turned off");
   const { root, folder, track, region } = input;
-  const library = loadLibrary(root);
+  const library = inUse(loadLibrary(root));
   const skills = loadSkills(root, track);
   const summaries = loadSummaries(root, track);
   const facts = loadApplicantFacts(root, region);

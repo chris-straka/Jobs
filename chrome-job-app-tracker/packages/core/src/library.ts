@@ -12,7 +12,9 @@ const ProjectsFile = z.object({
       name: z.string(),
       stack: z.string().default(""),
       context: z.string().default(""),
-      bullets: z.array(z.object({ id: z.string(), text: z.string() })).default([]),
+      bullets: z
+        .array(z.object({ id: z.string(), text: z.string(), retired: z.boolean().default(false) }))
+        .default([]),
     }),
   ),
 });
@@ -203,6 +205,13 @@ export function loadLibrary(root: string): LibraryProject[] {
   return loadLibraryFrom(readFileSync(path.join(root, "content", "projects.yml"), "utf8"));
 }
 
+/** What new choices are made from. Saved resumes can still use a retired bullet. */
+export function inUse(library: LibraryProject[]): LibraryProject[] {
+  return library
+    .map((p) => ({ ...p, bullets: p.bullets.filter((b) => !b.retired) }))
+    .filter((p) => p.bullets.length > 0);
+}
+
 function loadLibraryFrom(raw: string): LibraryProject[] {
   const parsed = ProjectsFile.parse(yaml.load(raw));
   return parsed.projects.map((p) => ({
@@ -210,7 +219,7 @@ function loadLibraryFrom(raw: string): LibraryProject[] {
     name: p.name,
     stack: p.stack,
     context: p.context,
-    bullets: p.bullets.map((b) => ({ id: b.id, text: b.text })),
+    bullets: p.bullets.map((b) => ({ id: b.id, text: b.text, retired: b.retired })),
   }));
 }
 
