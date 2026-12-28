@@ -563,7 +563,7 @@ async function showSpots(folder: string): Promise<void> {
     button.type = "button";
     button.className = "spot";
     const why = spot.quote
-      ? `Posting: “${spot.quote}”`
+      ? `“${spot.quote}”`
       : spot.proof
         ? "Backs up your summary"
         : "Nothing in the posting asks for this";
