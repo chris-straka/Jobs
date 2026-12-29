@@ -51,6 +51,15 @@
 
 #let marked(part, body) = [#mark(part, "start")#body#mark(part, "end")]
 
+// GitHub links are optional: `github` in profile.yml, `repo` on a project.
+// A project whose `context` is written as content brings its own link.
+// The shared copy carries no name, and these addresses have it in them.
+#let github = if shared { none } else { db-profile.at("github", default: none) }
+
+#let linked(title, repo) = if github == none or repo == none { title } else {
+  link("https://" + github + "/" + repo, underline(stroke: 0.4pt, offset: 2pt, title))
+}
+
 // ---- main renderer --------------------------------------------------------
 //
 // DENSITY KNOBS: when a resume spills onto page 2, turn these down before you
@@ -111,25 +120,29 @@
 
   // ---- header ----
   if not shared {
-    align(center)[
-      #text(size: name-size, weight: "bold")[#db-profile.name]
-      #v(4pt, weak: true)
-      #text(size: small)[
-        #if tr != none { tr.location } else {
-          db-profile.locations.at(region, default: db-profile.locations.us)
-        }
-        | #link("mailto:" + db-profile.email)[#db-profile.email]
-        | #db-profile.phone
-      ]
+    let contact = [
+      #if tr != none { tr.location } else {
+        db-profile.locations.at(region, default: db-profile.locations.us)
+      }
+      | #link("mailto:" + db-profile.email)[#db-profile.email]
+      #if github != none [| #link("https://" + github)[#github]]
+      | #db-profile.phone
     ]
-
     let auth = if tr != none { tr.at("work_auth", default: none) } else {
       db-profile.work_auth.at(region, default: none)
     }
-    if auth != none {
-      v(2pt, weak: true)
-      align(center)[#text(size: small)[#auth]]
-    }
+    align(center, text(size: name-size, weight: "bold")[#db-profile.name])
+    v(4pt, weak: true)
+    // Shrink a long contact line to fit, so the phone number never wraps.
+    layout(space => {
+      let wide = measure(text(size: small, contact)).width
+      set text(size: small * calc.min(1, space.width / wide * 0.995))
+      align(center, contact)
+      if auth != none {
+        v(2pt, weak: true)
+        align(center, auth)
+      }
+    })
     v(4pt, weak: true)
   }
 
@@ -175,7 +188,7 @@
 
       block(width: 100%, below: 5.5pt)[
         #mark(sel.id, "start")
-        #text(weight: "bold")[#title]
+        #text(weight: "bold")[#linked(title, if type(ctx) == content { none } else { p.at("repo", default: none) })]
         #if stack == none and p.stack != "" [ #text(size: small)[| #p.stack] ]
         #if stack != none and stack != "" [ #text(size: small)[| #stack] ]
         #if ctx != none and ctx != "" [ #text(size: small)[| #ctx] ]
