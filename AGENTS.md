@@ -60,6 +60,8 @@ When asked to tailor an application:
    - `projects:` — defaults to the track's list in `content/defaults.yml`.
      Write an explicit list in `resume.typ` to reorder so the project answering
      the posting's hardest requirement is first, with `bullets:` ids that match.
+   - Write `.NET` without a version. Name the version only when the posting does,
+     and use the one the project runs on.
 4. Run `ja build <dir>`. It fails if the PDF is more than one page.
 5. Report which bullets you swapped in and why.
 
