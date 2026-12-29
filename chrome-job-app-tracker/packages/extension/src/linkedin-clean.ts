@@ -1,7 +1,7 @@
 /**
  * LinkedIn declutter: hides discovery modules, Premium upsells, loading
- * skeletons, nav buttons, LinkedIn News, Promoted ads, the home feed
- * column, and profile analytics and activity on LinkedIn pages. Shared-free like
+ * skeletons, nav buttons, LinkedIn News, Promoted ads, and profile
+ * analytics and activity on LinkedIn pages. Shared-free like
  * extract.ts so the content bundle stays tiny; popup.ts imports the
  * settings helpers too.
  *
@@ -25,7 +25,6 @@ export type LinkedInCleanGroup =
   | "navBusiness"
   | "linkedinNews"
   | "promotedAds"
-  | "homeFeed"
   | "navNotifications"
   | "profileAnalytics"
   | "profileActivity";
@@ -42,7 +41,6 @@ export interface LinkedInCleanSettings {
   navBusiness: boolean;
   linkedinNews: boolean;
   promotedAds: boolean;
-  homeFeed: boolean;
   navNotifications: boolean;
   profileAnalytics: boolean;
   profileActivity: boolean;
@@ -60,7 +58,6 @@ export const LINKEDIN_CLEAN_GROUPS: { id: LinkedInCleanGroup; label: string }[] 
   { id: "navBusiness", label: "For Business nav menu" },
   { id: "linkedinNews", label: "LinkedIn News" },
   { id: "promotedAds", label: "Promoted ads" },
-  { id: "homeFeed", label: "Home feed column" },
   { id: "navNotifications", label: "Notifications nav button" },
   { id: "profileAnalytics", label: "Profile analytics" },
   { id: "profileActivity", label: "Profile activity" },
@@ -78,7 +75,6 @@ const GROUP_IDS: LinkedInCleanGroup[] = [
   "navBusiness",
   "linkedinNews",
   "promotedAds",
-  "homeFeed",
   "navNotifications",
   "profileAnalytics",
   "profileActivity",
@@ -96,7 +92,6 @@ export const DEFAULT_LINKEDIN_CLEAN: LinkedInCleanSettings = {
   navBusiness: true,
   linkedinNews: true,
   promotedAds: true,
-  homeFeed: true,
   navNotifications: false,
   profileAnalytics: true,
   profileActivity: true,
@@ -121,7 +116,6 @@ export function parseLinkedInCleanSettings(raw: unknown): LinkedInCleanSettings 
     navBusiness: typeof o.navBusiness === "boolean" ? o.navBusiness : true,
     linkedinNews: typeof o.linkedinNews === "boolean" ? o.linkedinNews : true,
     promotedAds: typeof o.promotedAds === "boolean" ? o.promotedAds : true,
-    homeFeed: typeof o.homeFeed === "boolean" ? o.homeFeed : true,
     navNotifications: typeof o.navNotifications === "boolean" ? o.navNotifications : false,
     profileAnalytics: typeof o.profileAnalytics === "boolean" ? o.profileAnalytics : true,
     profileActivity: typeof o.profileActivity === "boolean" ? o.profileActivity : true,
@@ -222,7 +216,7 @@ export function groupForSmallTarget(text: string): LinkedInCleanGroup | null {
   return null;
 }
 
-/** Home feed column paths. Single-post permalinks stay visible. */
+/** Only the homepage and feed, leaving single-post permalinks alone. */
 export function isFeedPath(pathname: string): boolean {
   return /^\/(feed\/?|home\/?)?$/.test(pathname);
 }
@@ -307,9 +301,6 @@ function isSingleModule(el: Element, group: LinkedInCleanGroup): boolean {
   return new Set(headings.filter((h) => h.level === top).map((h) => h.text)).size <= 1;
 }
 
-/** Hidden by rules of their own, which also release them. */
-const SELF_RELEASED: ReadonlySet<string> = new Set(["loadingSkeletons", "homeFeed"]);
-
 /**
  * Re-shows cards that grew past their module: pages render in pieces, so a
  * page-wide section can look like a lone Premium card at first.
@@ -317,7 +308,7 @@ const SELF_RELEASED: ReadonlySet<string> = new Set(["loadingSkeletons", "homeFee
 function releaseOutgrown(root: ParentNode): void {
   for (const node of root.querySelectorAll(`[${LINKEDIN_HIDDEN_ATTR}]`)) {
     const group = node.getAttribute(LINKEDIN_HIDDEN_ATTR) as LinkedInCleanGroup;
-    if (SELF_RELEASED.has(group) || isSingleModule(node, group)) continue;
+    if (group === "loadingSkeletons" || isSingleModule(node, group)) continue;
     (node as HTMLElement).style.display = "";
     node.removeAttribute(LINKEDIN_HIDDEN_ATTR);
   }
@@ -524,33 +515,12 @@ export function sweepSkeletons(root: ParentNode, enabled: boolean): number {
  *
  * @returns stop function (tests only — the content script runs for page life)
  */
-/**
- * Eradicator mode: the whole feed column goes, but only on feed paths —
- * and it comes back on SPA navigation elsewhere, since apply() re-runs on
- * every mutation burst.
- */
-function sweepHomeFeed(root: ParentNode, enabled: boolean): void {
-  if (typeof (root as Document).querySelector !== "function") return;
-  const main = (root as Document).querySelector("main");
-  if (!main) return;
-  const marked = main.getAttribute(LINKEDIN_HIDDEN_ATTR) === "homeFeed";
-  const onFeed = typeof location !== "undefined" && isFeedPath(location.pathname);
-  if (enabled && onFeed && !marked) {
-    (main as HTMLElement).style.display = "none";
-    main.setAttribute(LINKEDIN_HIDDEN_ATTR, "homeFeed");
-  } else if ((!enabled || !onFeed) && marked) {
-    (main as HTMLElement).style.display = "";
-    main.removeAttribute(LINKEDIN_HIDDEN_ATTR);
-  }
-}
-
 export function startLinkedInClean(initial: LinkedInCleanSettings): () => void {
   let current = initial;
   const apply = (): void => {
     // Skeletons first: released content is then judged as a real module.
     sweepSkeletons(document, current.loadingSkeletons);
     sweepLinkedInClean(document, current);
-    sweepHomeFeed(document, current.homeFeed);
   };
   apply();
   let queued = false;

@@ -68,9 +68,10 @@ undone. Resumes already sent, or edited by hand, can't be changed here.
 
 ### LinkedIn and Indeed
 
-LinkedIn’s global search opens Jobs with the same search terms. The extension
-replaces the mixed “All” results page, so Back skips it. Direct links to
-specific search categories still work.
+Opening `linkedin.com` or clicking Home takes you straight to Jobs. Global
+search opens Jobs with the same search terms. Back skips the home feed and
+mixed “All” results. Direct links to posts and specific search categories
+still work.
 
 On these two the bar shows only for jobs you apply for on the board itself
 ("Easy Apply", "Apply with Indeed"). The rest are saved on the company's page,
@@ -115,8 +116,7 @@ only, never the header), the LinkedIn News module and profile Analytics
 and Activity (Activity resolves on profile pages only),
 Promoted ads (skipped on jobs pages, where the label marks real listings),
 menu-level Premium controls ("Redeem Premium", "Enhance profile" — the
-button only, never the card around it), and the whole home feed column on
-feed paths (single-post permalinks stay visible). My Network and
+button only, never the card around it). My Network and
 Notifications stay visible by default so invites and updates surface. The
 early `document_start` script hides inserts
 before first paint; the popup's LinkedIn section, shown on

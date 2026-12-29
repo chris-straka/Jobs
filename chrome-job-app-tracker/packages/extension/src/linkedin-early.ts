@@ -1,12 +1,16 @@
 import {
   LINKEDIN_CLEAN_KEY,
+  isFeedPath,
   isLinkedInHost,
   parseLinkedInCleanSettings,
   startLinkedInClean,
 } from "./linkedin-clean.js";
 
-function redirectAllResultsToJobs(): void {
-  if (/^\/search\/results\/all\/?$/i.test(location.pathname)) {
+function redirectToJobs(): void {
+  // Other LinkedIn sites, such as business.linkedin.com, have their own homepages.
+  if (/^(www\.)?linkedin\.com$/.test(location.hostname) && isFeedPath(location.pathname)) {
+    location.replace("https://www.linkedin.com/jobs/");
+  } else if (/^\/search\/results\/all\/?$/i.test(location.pathname)) {
     // Keep the exact query and skip mixed results when going Back.
     location.replace(`${location.origin}/jobs/search/${location.search}`);
   }
@@ -18,10 +22,10 @@ function redirectAllResultsToJobs(): void {
 // observer catches everything after. Server-free, and it never throws, so
 // declutter can never break capture.
 if (typeof chrome !== "undefined" && chrome.runtime?.id && isLinkedInHost(location.hostname)) {
-  redirectAllResultsToJobs();
-  // LinkedIn also changes the URL in place when searching from its header.
+  redirectToJobs();
+  // Both the Home link and header search can change the URL in place.
   if ("navigation" in window && window.navigation instanceof EventTarget) {
-    window.navigation.addEventListener("currententrychange", redirectAllResultsToJobs);
+    window.navigation.addEventListener("currententrychange", redirectToJobs);
   }
 
   void chrome.storage.local
