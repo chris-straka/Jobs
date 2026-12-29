@@ -68,6 +68,10 @@ undone. Resumes already sent, or edited by hand, can't be changed here.
 
 ### LinkedIn and Indeed
 
+LinkedIn’s global search opens Jobs with the same search terms. The extension
+replaces the mixed “All” results page, so Back skips it. Direct links to
+specific search categories still work.
+
 On these two the bar shows only for jobs you apply for on the board itself
 ("Easy Apply", "Apply with Indeed"). The rest are saved on the company's page,
 where applying happens. In a list, Save opens the job's own page in a new tab

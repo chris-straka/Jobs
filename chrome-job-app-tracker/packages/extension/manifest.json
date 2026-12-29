@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ja",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7sVMO07zJfJq1gvkiz2qcEGU8DYs40YgmIX9vx5cL3o4ffBpYjVusGEFUfCrNDVdYGKxCLmPA+2Bz3YNSpkTiNbBSVxeyJP+fUHF9OvA4MRzkd/VdfKcMHlhpOoFpdhEhgpHatXEUuPi+vjMBYsige1hCY5Hnp22z/4QeccawxjxT5iJLuv5rZWU1QI4ndaWMcXWtA92g/aIEWJ/AOqYewf2s2n47ExEMbi0/OdXLSzQChFTjkpW9Zul2NBJwzQgov3517iVA+rx/w/L0Ltp7XHZbtyMrIWHdQAWgm3xq6jUI1LoPWm/OmZwsM5CyQwomM4esZWneWADcUC1TJHXxQIDAQAB",
   "description": "Capture the posting in the current tab into the Jobs repo. Also declutters LinkedIn (modules, ads, news, feed).",
   "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
