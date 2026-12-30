@@ -13,5 +13,7 @@ export interface LibraryProject {
   /** As printed beside the name, such as "Python, FastAPI". */
   stack?: string;
   context?: string;
+  /** Approved bullet that explains what this project does. */
+  overview?: string;
   bullets: LibraryBullet[];
 }

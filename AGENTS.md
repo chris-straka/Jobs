@@ -61,11 +61,11 @@ When asked to tailor an application:
      comes first.
    - `projects:` — defaults to the track's list in `content/defaults.yml`.
      Write an explicit list in `resume.typ` to reorder so the project answering
-     the posting's hardest requirement is first. Within each project lead
-     with the strongest result a stranger can understand from the title
-     and first bullet. Rank every selected bullet by how strongly its result
-     demonstrates this employer's main tasks. Ignore library order and prior
-     applications. Cut secondary details first.
+     the posting's hardest requirement is first. Start each project with its
+     eligible `overview` from `content/projects.yml`. This bullet explains what
+     the project does and who uses it or what it produces. Rank the remaining
+     bullets by impact for this employer. Ignore library order and prior
+     applications. Cut secondary details first and keep the introduction.
    - Write `.NET` without a version. Name the version only when the posting does,
      and use the one the project runs on.
 4. Run `ja build <dir>`. It fails if the PDF is more than one page.
@@ -166,6 +166,8 @@ Adding a bullet means dropping one, or turning the knobs down.
 
 - `content/projects.yml` bullets carry a `track:` hint (`swe` / `csa` / `both`).
   It's a suggestion for selection, not a restriction.
+- When adding a project, set `overview` to the ID of its approved introductory
+  bullet. Update it if that bullet is retired.
 - The summaries in `content/profile.yml` say "Formerly certified..." for lapsed
   certifications. Chris is aware this reads oddly; don't silently change it to
   claim active certification.

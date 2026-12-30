@@ -114,8 +114,9 @@ export interface TailorResult {
   layout: Layout;
 }
 
-export const IMPACT_GUIDANCE = `Read the posting as the hiring manager. Identify the two or three most important responsibilities, distinguishing them from optional tools and generic qualities. For each project independently, compare the selected results against those responsibilities.
-rank: assign consecutive integers within EACH project, starting at 1 for the strongest evidence this applicant can do this job. Lead with a concrete outcome that makes sense alongside the project title. For the remaining ranks prefer direct evidence of another important duty, then relevant scale or technical guarantees, then secondary details. Break ties by the strength of the evidence. A general description has no special priority. Ignore library order. Check whether a different responsibility would change your choice of first bullet.`;
+export const IMPACT_GUIDANCE = `Read the posting as the hiring manager. Identify the two or three most important responsibilities, distinguishing them from optional tools and generic qualities.
+For EACH selected project use rank 0 for one opening bullet that tells a new reader what the project does, who uses it or what it produces. Include the marked overview if available. Otherwise choose the clearest explanation from the project's eligible bullets. A failure test, implementation detail or performance figure alone is a poor introduction.
+Rank the remaining bullets independently for this posting, starting at 1 for the strongest evidence of a central responsibility. Consider relevance and the outcome for the user. Break ties by the strength of the evidence. Ignore library order. Give each supporting bullet a distinct, consecutive rank. Avoid repeating the overview.`;
 
 const RESUME_PROMPT = `You choose what goes on a one-page resume for one job posting.
 
@@ -124,7 +125,7 @@ The reader is the person hiring. They wrote the posting, know the job, and give 
 Reply with JSON only: {"summary": string, "summary_quote": string, "bullets": [{"project": string, "id": string, "rank": number, "quote": string, "question": string, "drill": string}], "skills": [string], "asked": [string]}
 
 summary: the id of the one in SUMMARIES that fits this posting best. The bullets that prove it are put on the page for you.
-bullets: choose up to 15 distinct project/id pairs from the LIBRARY for this posting. Include and rank the chosen summary's supporting bullets. Omit repeated or weak claims. Order the array by overall priority for space on the page, best matching project first. Interleave projects when useful. Within each project return the strongest evidence first.
+bullets: choose up to 15 distinct project/id pairs from the LIBRARY for this posting. Include and rank the chosen summary's supporting bullets and their project overviews. Omit repeated or weak claims. Order the array by overall priority for space on the page, best matching project first. Interleave projects when useful. Within each project return the overview first, then evidence in order of impact.
 ${IMPACT_GUIDANCE}
 question: one concrete interview question under 35 words about that bullet, relevant to this role. Ask about a mechanism, test, failure mode or trade-off. Do not assume personal authorship or invent experience. End with a question mark.
 drill: one short practice exercise for answering that question aloud. Use only the bullet's facts. For example, trace one input or describe how to check a result. Never include commands, links or personal information.
@@ -154,7 +155,9 @@ export function libraryText(library: LibraryProject[]): string {
   return library
     .map((p) => {
       const about = [p.stack, p.context].filter(Boolean).join(" | ");
-      const bullets = p.bullets.map((b) => `  [${b.id}] ${b.text}`).join("\n");
+      const bullets = p.bullets
+        .map((b) => `  [${b.id}] ${p.overview === b.id ? "(overview) " : ""}${b.text}`)
+        .join("\n");
       return `${p.id}: ${p.name}${about ? ` | ${about}` : ""}\n${bullets}`;
     })
     .join("\n");
@@ -177,20 +180,37 @@ export function knownBullets(value: unknown, library: LibraryProject[]): BulletR
 
 const key = (b: BulletRef) => b.project + ":" + b.id;
 
-/** Reorder only the eligible candidates in each project's existing slots.
- * The array sets cross-project priority for fitting. Ranks compare outcomes
- * within a project for this job only. Ties retain the model's response order. */
-export function orderWithinProjects(candidates: BulletRef[], value: unknown): BulletRef[] {
+/** Keep each project's slots in the shortlist. Supply its eligible overview
+ * if missing, even for projects brought in by summary proof. Only supporting
+ * bullets compete on impact. With no new ranks their saved order survives. */
+export function orderWithinProjects(
+  candidates: BulletRef[],
+  library: LibraryProject[],
+  value?: unknown,
+): BulletRef[] {
   const ranks = new Map<string, number>();
   for (const b of Array.isArray(value) ? value : []) {
-    if (!b || !Number.isSafeInteger(b.rank) || b.rank < 1 || ranks.has(key(b))) continue;
+    if (!b || !Number.isSafeInteger(b.rank) || b.rank < 0 || ranks.has(key(b))) continue;
     ranks.set(key(b), b.rank);
   }
+  const overviews = new Map<string, BulletRef>();
+  for (const p of library) {
+    if (!p.overview || !p.bullets.some((b) => b.id === p.overview)) continue;
+    const intro = { project: p.id, id: p.overview };
+    overviews.set(p.id, intro);
+    ranks.set(key(intro), -1);
+  }
+  const included = new Set(candidates.map(key));
+  const result = candidates.flatMap((b) => {
+    const intro = overviews.get(b.project);
+    if (!intro || included.has(key(intro))) return [b];
+    included.add(key(intro));
+    return [intro, b];
+  });
   const position = (b: BulletRef) => ranks.get(key(b)) ?? Number.MAX_SAFE_INTEGER;
-  const result = [...candidates];
   for (const id of new Set(candidates.map((b) => b.project))) {
-    const slots = candidates.flatMap((b, i) => (b.project === id ? [i] : []));
-    const ordered = slots.map((i) => candidates[i]).sort((a, b) => position(a) - position(b));
+    const slots = result.flatMap((b, i) => (b.project === id ? [i] : []));
+    const ordered = slots.map((i) => result[i]).sort((a, b) => position(a) - position(b));
     slots.forEach((slot, i) => {
       result[slot] = ordered[i];
     });
@@ -206,7 +226,7 @@ export function rankByImpact(
   const chosen = knownBullets(value, library);
   if (!chosen.length) throw new Error("the model chose no bullets");
   const candidates = knownBullets([...chosen, ...proof], library);
-  return orderWithinProjects(candidates, value);
+  return orderWithinProjects(candidates, library, value);
 }
 
 /** If a summary requires a detail, keep its introduction through both fitting passes. */

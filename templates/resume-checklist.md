@@ -6,10 +6,10 @@ job posting and one printed page. I may never open a repository.
 1. **What do I need this person to do?** Identify the two or three main tasks
    in the posting. Lead with the project that best demonstrates one of them.
    Keep guesses about my business separate from requirements I stated.
-2. **What does the software do for someone?** Lead with the strongest
-   relevant result I can understand from the project title and first bullet.
-   For a pipeline, show what comes in and what someone gets out. For an app,
-   show what its user can do. A general description can come later.
+2. **What does the software do for someone?** Introduce each project with
+   one bullet I can understand from the title alone. For a pipeline, show
+   what comes in and what someone gets out. For an app, show what its user
+   can do. Save the failure tests and implementation details for later.
 3. **Why would I trust it?** Pick a hard part of that task. Show what can
    go wrong, how the software handles it and what still works. Explain the
    consequence in words a colleague outside the project could understand.
@@ -21,8 +21,8 @@ job posting and one printed page. I may never open a repository.
    meaningful scale, a comparison or a result with a clear basis. Cut arbitrary
    sample sizes, test inputs, settings and counts of internal steps. Save useful
    test details for interview practice.
-6. **What earns an interview?** Order each project's bullets by impact
-   for this job. Compare the results against the responsibilities I value
+6. **What earns an interview?** After the introduction, order the remaining
+   bullets by impact for this job. Compare results against the duties I value
    most. Put the clearest proof first, even if it appears last in the
    library. Keep a technical guarantee when it explains a useful result.
    Leave secondary details for last and cut them first.

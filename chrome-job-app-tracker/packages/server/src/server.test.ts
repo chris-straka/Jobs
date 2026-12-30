@@ -96,7 +96,35 @@ describe("capture end to end", () => {
     expect(ranked).toEqual([c, b, a, d, proof]);
     expect(requiredBullets(ranked, [proof])).toEqual(new Set(["b:proof", "b:data"]));
     expect(fillPage(ranked, {}, 10)).toEqual([c, b]);
-    // No library opener is inserted on missing ranks or a partial selection.
+    const intro = { project: "a", id: "intro" };
+    const configured = [
+      {
+        ...library[0],
+        overview: "intro",
+        bullets: [...library[0].bullets, { id: "intro", text: "What it does" }],
+      },
+      { ...library[1], overview: "unavailable" },
+    ];
+    // Omitted, misranked and summary-only introductions must all be safe.
+    expect(rankByImpact(picks, [proof], configured)).toEqual([intro, c, b, a, d, proof]);
+    expect(rankByImpact([{ ...a, rank: 0 }, b, { ...intro, rank: 5 }, c], [], configured)).toEqual([
+      intro,
+      b,
+      a,
+      c,
+    ]);
+    expect(rankByImpact([b], [c], configured)).toEqual([b, intro, c]);
+    // Projects without a usable overview take the model's introductory choice.
+    expect(
+      rankByImpact(
+        [
+          { ...a, rank: 1 },
+          { ...c, rank: 0 },
+        ],
+        [],
+        library,
+      ),
+    ).toEqual([c, a]);
     expect(rankByImpact([c, b, a], [], library)).toEqual([c, b, a]);
     expect(
       rankByImpact(
@@ -115,13 +143,11 @@ describe("capture end to end", () => {
     // A stale setting in a private library cannot override a posting.
     const projects = path.join(tmp, "content", "projects.yml");
     const library = Bun.YAML.parse(await readFile(projects, "utf8")) as {
-      projects: { id: string; impact_order?: string[] }[];
+      projects: { id: string; overview?: string; impact_order?: string[] }[];
     };
-    library.projects.find((p) => p.id === "telemetry")!.impact_order = [
-      "arch",
-      "api-relay",
-      "outbox",
-    ];
+    const project = library.projects.find((p) => p.id === "telemetry")!;
+    project.overview = "arch";
+    project.impact_order = ["arch", "api-relay", "outbox"];
     await writeFile(projects, Bun.YAML.stringify(library));
     await writeFile(
       path.join(tmp, "content", "summaries.yml"),
@@ -159,6 +185,7 @@ describe("capture end to end", () => {
           id: "api-relay",
           rank: 1,
           quote: "Five days in a castle",
+          question: "What does the API relay?",
         },
         ...[...telemetry, "mtls", "outbox", "dlq", "tracing"].map((id, i) => ({
           project: "telemetry",
@@ -235,16 +262,15 @@ describe("capture end to end", () => {
       const review = await readFile(path.join(tmp, "templates", "resume-checklist.md"), "utf8");
       expect(requests[0]).toContain(review.split("\n")[0]);
       expect(requests[0]).toContain("Backend Engineer");
-      expect(requests[0]).not.toContain("(required opener)");
+      expect(requests[0]).toContain("[arch] (overview)");
       expect(typ).toContain('"api-relay"');
       expect(typ).toContain('"outbox"');
-      expect(typ.indexOf('"api-relay"')).toBeLessThan(typ.indexOf('"arch"'));
-      expect(typ.indexOf('"arch"')).toBeLessThan(typ.indexOf('"outbox"'));
-      await rewordOptions(tmp, body.folder, "telemetry:api-relay");
+      expect(typ).toContain('"arch", "api-relay", "outbox"');
+      await rewordOptions(tmp, body.folder, "telemetry:arch");
       expect(requests.at(-1)).toContain(review.split("\n")[0]);
       expect(requests.at(-1)).toContain("CURRENT OPENING BULLET");
       expect(requests.at(-1)).not.toContain("[tracing]");
-      await rewordOptions(tmp, body.folder, "telemetry:arch");
+      await rewordOptions(tmp, body.folder, "telemetry:api-relay");
       expect(requests.at(-1)).toContain("CURRENT SUPPORTING BULLET");
       await expect(rewordOptions(tmp, body.folder, "hci:prototypes")).rejects.toThrow(
         "That part isn't on this resume.",
@@ -266,6 +292,9 @@ describe("capture end to end", () => {
       expect(guide).toContain("How do retries work?");
       expect(guide).toContain("Trace a retry.");
       expect(guide.indexOf("Trace a retry.")).toBeLessThan(
+        guide.indexOf("What does the API relay?"),
+      );
+      expect(guide.indexOf("What does the API relay?")).toBeLessThan(
         guide.indexOf("When can an alert repeat?"),
       );
       expect(guide).not.toContain("Excluded question?");
@@ -288,26 +317,31 @@ describe("capture end to end", () => {
       expect(other.status).toBe(200);
       const { folder: second } = (await other.json()) as { folder: string };
       const secondTyp = await readFile(path.join(tmp, second, "resume.typ"), "utf8");
-      expect(secondTyp).toContain('"outbox", "arch", "api-relay"');
+      expect(secondTyp).toContain('"arch", "outbox", "api-relay"');
       const secondGuide = await readFile(path.join(tmp, second, "interview-prep.md"), "utf8");
       expect(secondGuide).toContain("When can an alert repeat?");
       expect(secondGuide.indexOf("When can an alert repeat?")).toBeLessThan(
-        secondGuide.indexOf("Trace a retry."),
+        secondGuide.indexOf("What does the API relay?"),
       );
       const count = requests.length;
+      await expect(
+        changeResume(tmp, {
+          folder: body.folder,
+          part: "telemetry:arch",
+          to: "telemetry:head-of-line",
+        }),
+      ).rejects.toThrow("introduces the project");
       await changeResume(tmp, {
         folder: body.folder,
-        part: "telemetry:arch",
+        part: "telemetry:api-relay",
         to: "telemetry:head-of-line",
       });
       const edited = await readFile(path.join(tmp, body.folder, "resume.typ"), "utf8");
-      expect(edited).not.toContain('"arch"');
-      expect(edited).toContain('"api-relay"');
-      expect(edited.indexOf('"api-relay"')).toBeLessThan(edited.indexOf('"outbox"'));
+      expect(edited).not.toContain('"api-relay"');
       expect(requests.length).toBe(count + 1);
       expect(requests.at(-1)).toContain("Backend engineer.");
       expect(requests.at(-1)).not.toContain("Recover unsent alerts");
-      expect(edited).toContain('"head-of-line", "api-relay", "outbox"');
+      expect(edited).toContain('"arch", "head-of-line", "outbox"');
       expect(edited).toContain('"normalize"');
       // A per-application omission survives even a summary with its own skills.
       const file = path.join(tmp, body.folder, "resume.typ");
@@ -316,7 +350,7 @@ describe("capture end to end", () => {
       const swapped = await readFile(file, "utf8");
       expect(swapped).toContain('summary: "Not this one."');
       expect(swapped).toContain("  skills: none,");
-      expect(swapped).toContain('"head-of-line", "api-relay", "outbox"');
+      expect(swapped).toContain('"arch", "head-of-line", "outbox"');
       expect(requests.length).toBe(count + 1);
       expect(await readFile(path.join(tmp, second, "resume.typ"), "utf8")).toBe(secondTyp);
       expect((await saved("/edit")).status).toBe(200);

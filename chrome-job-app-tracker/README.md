@@ -55,21 +55,24 @@ has questions, evidence from the page, short practice exercises and any
 matching quotes from the posting. **Back to résumé** returns to the same
 preview. Missing quotes mean the tracker has no verified excerpt to show.
 
-When you choose **Save**, the model reads the role and posting, selects
-approved bullets and ranks them separately within each project. Rank 1 is
-the clearest evidence for this employer's most important work. For example,
-the same project might lead with outage recovery for an operations role or
-with report automation for an analyst role. No project has a fixed opener.
+When you choose **Save**, the model reads the role and posting and selects
+approved bullets. Each project opens with a plain explanation of what it
+does and who uses it or what it produces. Set `overview` in the project's
+entry in `content/projects.yml` to the ID of that bullet. The server includes
+it even if the model leaves it out. Without an eligible overview, the model
+chooses an introduction from the available bullets.
 
-The model's overall shortlist sets the priority for space on the page. The
-server puts the strongest results into each project's earliest slots before
-fitting. Ties keep the shortlist order. Missing ranks follow ranked evidence.
-The page reserves room for summary evidence and the first bullet of each
-project that supports the summary.
+The model assigns rank 0 to the introduction. The remaining bullets compete
+on impact for the posting, starting at 1. A monitoring project might follow
+its introduction with outage recovery for an operations role and diagnosis
+validation for an AI role. Ties keep the model's shortlist order. Unranked
+details come last. The server orders each project before fitting the page,
+reserving space for summary evidence and the introductions it needs.
 
 The resulting order stays in the application's private `ranked.json`.
 Reopening, rebuilding and marking applied preserve the printed order.
-Rewording also keeps that order. Swaps use this posting's saved ranks.
+Rewording also keeps that order. You can reword a project's introduction
+and swap its supporting bullets. Swaps use this posting's saved ranks.
 When a swap or summary adds an unranked option, the editor asks the model
 to compare just the affected projects' candidates against the saved posting.
 If that request is unavailable, new options follow the previously ranked ones.
