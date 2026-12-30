@@ -14,6 +14,10 @@ chrome-job-app-tracker/packages/cli/install.sh   # compiles ja to ~/.local/bin
 
 ## Every application
 
+Use the [hiring manager's checklist](templates/resume-checklist.md) when
+choosing projects and editing bullets. The tracker reads it for both initial
+drafts and rewrites. Keep personal preferences in `content/tailoring.md`.
+
 ```bash
 # 1. paste the job URL; it prompts for the rest, then for the description
 #    (paste it, Ctrl-D). Company is guessed from the URL.

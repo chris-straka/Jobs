@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { EditResponse, SavedResponse } from "@jat/shared";
 import { setProjectExcluded, writePrep } from "@jat/core";
+import { rewordOptions } from "./edit.js";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
+import { fillPage } from "./tailor.js";
 
 const REAL_ROOT = repoRoot();
 const JD =
@@ -59,6 +61,15 @@ async function mkFixture(): Promise<string> {
 }
 
 describe("capture end to end", () => {
+  it("fits another project instead of printing a detail without its opening bullet", () => {
+    const opening = { project: "a", id: "opening" };
+    const detail = { project: "a", id: "detail" };
+    const other = { project: "b", id: "overview" };
+    const lines = { "a:opening": 3, "a:detail": 1, "b:overview": 2 };
+    expect(fillPage([opening, detail, other], lines, 4)).toEqual([other]);
+    expect(fillPage([opening, detail, other], lines, 6)).toEqual([opening, detail]);
+  });
+
   it("uses the approved summary with its proof, fits one page, and says why", async () => {
     const tmp = await mkFixture();
     await writeFile(
@@ -77,6 +88,8 @@ describe("capture end to end", () => {
         { project: "telemetry", id: "nope" },
         { project: "nope", id: "arch" },
         { project: "hci", id: "prototypes", question: "Excluded question?" },
+        // The selected opener comes later in the source library.
+        { project: "telemetry", id: "api-relay", quote: "Five days in a castle" },
         {
           project: "telemetry",
           id: "arch",
@@ -84,7 +97,6 @@ describe("capture end to end", () => {
           question: "How do retries work?",
           drill: "Trace a retry.",
         },
-        { project: "telemetry", id: "api-relay", quote: "Five days in a castle" },
         ...telemetry.map((id) => ({ project: "telemetry", id })),
         ...["mtls", "outbox", "dlq", "tracing"].map((id) => ({ project: "telemetry", id })),
         { project: "hci", id: "prototypes" },
@@ -95,9 +107,11 @@ describe("capture end to end", () => {
     };
     process.env.MODEL_API_URL = "http://model.test";
     process.env.MODEL_API_KEY = "k";
+    const requests: string[] = [];
     const prevFetch = globalThis.fetch;
     globalThis.fetch = (async (url: unknown, init?: unknown) => {
       if (String(url).startsWith("http://model.test")) {
+        requests.push(String((init as RequestInit).body));
         return new Response(
           JSON.stringify({ choices: [{ message: { content: JSON.stringify(canned) } }] }),
           {
@@ -142,6 +156,19 @@ describe("capture end to end", () => {
       expect(typ).not.toContain('"hci"');
       expect(typ).toContain('"arch"');
       expect(typ).not.toContain('"tracing"');
+      // A rewrite sees the same checklist and only facts relevant to the selection.
+      const review = await readFile(path.join(tmp, "templates", "resume-checklist.md"), "utf8");
+      expect(requests[0]).toContain(review.split("\n")[0]);
+      expect(typ.indexOf('"api-relay"')).toBeLessThan(typ.indexOf('"arch"'));
+      await rewordOptions(tmp, body.folder, "telemetry:api-relay");
+      expect(requests.at(-1)).toContain(review.split("\n")[0]);
+      expect(requests.at(-1)).toContain("CURRENT OPENING BULLET");
+      expect(requests.at(-1)).not.toContain("[tracing]");
+      await rewordOptions(tmp, body.folder, "telemetry:arch");
+      expect(requests.at(-1)).toContain("CURRENT SUPPORTING BULLET");
+      await expect(rewordOptions(tmp, body.folder, "hci:prototypes")).rejects.toThrow(
+        "That part isn't on this resume.",
+      );
       // The form shows both; no web page may read them.
       const saved = (rest: string, folder = body.folder): Promise<Response> =>
         fetch(`${base}/api/saved${rest}?folder=${encodeURIComponent(folder)}`);

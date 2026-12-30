@@ -6,6 +6,7 @@ import {
   loadApplicantFacts,
   inUse,
   loadLibrary,
+  loadTailoringNotes,
   availableSummaries,
   readApplicationStatus,
   readSavedDescription,
@@ -209,6 +210,8 @@ const REWORD_PROMPT = `You reword one part of a resume for one job posting. The 
 
 Reply with JSON only: {"options": [string, string, string]}, three versions that differ in what they lead with.
 
+For a project's opening bullet, explain what the software does and who uses the result. For a later bullet, add evidence about a distinct problem or guarantee. Read it alongside the other selected bullets so it makes sense in context. Keep the claim of the current bullet.
+
 Each version:
 - says what changed or was proved, not what was done all day
 - uses words the person hiring knows, with no jargon from inside a project
@@ -234,21 +237,30 @@ export async function rewordOptions(
   if (!cfg) return [];
   const { choice } = open(root, folder);
   const library = loadLibrary(root);
+  const project = part.split(":")[0];
+  const selected = choice.bullets.filter((b) => part === "summary" || b.project === project);
+  const at = selected.findIndex((b) => keyOf(b) === part);
   const current = part === "summary" ? choice.summary : textOf(library, part);
-  if (!current) throw new Error("That part isn't on this resume.");
+  if (!current || (part !== "summary" && at < 0))
+    throw new Error("That part isn't on this resume.");
   const about = library
     .filter((p) =>
       part === "summary"
         ? choice.bullets.some((b) => b.project === p.id)
         : part.startsWith(`${p.id}:`),
     )
-    .map((p) => ({ ...p, bullets: p.bullets.filter((b) => !b.text.includes("TODO")) }));
+    .map((p) => ({
+      ...p,
+      bullets: p.bullets.filter((b) => !b.retired && !b.text.includes("TODO")),
+    }));
+  const label = part === "summary" ? "SUMMARY" : at === 0 ? "OPENING BULLET" : "SUPPORTING BULLET";
+  const context = selected.map((b) => textOf(library, keyOf(b))).join("\n");
   const facts = loadApplicantFacts(root, choice.region);
   const known = `${libraryText(about)}\n${current}${part === "summary" ? `\n${facts.education.join("\n")}` : ""}`;
   const { json } = await askJson(
     cfg,
-    withFacts(REWORD_PROMPT, facts.invariants, ""),
-    `CURRENT ${part === "summary" ? "SUMMARY" : "BULLET"}:\n${current}\n\nFACTS:\n${known}\n\n` +
+    withFacts(REWORD_PROMPT, facts.invariants, loadTailoringNotes(root)),
+    `CURRENT ${label}:\n${current}\n\nBULLETS IN PRINT ORDER:\n${context}\n\nFACTS:\n${known}\n\n` +
       `POSTING:\n${(readSavedDescription(root, folder) ?? "").slice(0, POSTING_LIMIT)}`,
     { effort: "low", timeoutMs: 60000, signal, stream: true },
   );

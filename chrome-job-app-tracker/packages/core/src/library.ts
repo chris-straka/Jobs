@@ -199,13 +199,14 @@ export function rewordBullet(root: string, project: string, id: string, text: st
   return () => writeFileSync(file, before);
 }
 
-/** The applicant's own notes on how their resumes should read, or "". */
+/** Read each time so both drafting and rewriting see edits to the same checklist. */
 export function loadTailoringNotes(root: string): string {
-  try {
-    return readFileSync(path.join(root, "content", "tailoring.md"), "utf8").trim();
-  } catch {
-    return "";
-  }
+  return ["templates/resume-checklist.md", "content/tailoring.md"]
+    .map((file) => path.join(root, file))
+    .filter((file) => existsSync(file))
+    .map((file) => readFileSync(file, "utf8").trim())
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /**

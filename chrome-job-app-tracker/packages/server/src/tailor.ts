@@ -105,7 +105,7 @@ The reader is the person hiring. They wrote the posting, know the job, and give 
 Reply with JSON only: {"summary": string, "summary_quote": string, "bullets": [{"project": string, "id": string, "quote": string, "question": string, "drill": string}], "skills": [string], "asked": [string]}
 
 summary: the id of the one in SUMMARIES that fits this posting best. The bullets that prove it are put on the page for you.
-bullets: up to 15 project/id pairs from the LIBRARY, ranked, most convincing first. Include the chosen summary's supporting bullets in this ranking. Lead with the project that best demonstrates the employer's central problem. Choose distinct results the applicant can discuss. Skip repeated claims and filler.
+bullets: up to 15 project/id pairs from the LIBRARY, ranked, most convincing first. Include the chosen summary's supporting bullets in this ranking. The first occurrence of each project becomes its opening bullet. Choose one that explains the task and useful result to a stranger. Rank supporting evidence after it. Read just the opening bullets against the posting before returning your choices. Skip projects that need outside context.
 question: one concrete interview question under 35 words about that bullet, relevant to this role. Ask about a mechanism, test, failure mode or trade-off. Do not assume personal authorship or invent experience. End with a question mark.
 drill: one short practice exercise for answering that question aloud. Use only the bullet's facts. For example, trace one input or describe how to check a result. Never include commands, links or personal information.
 quote and summary_quote: the posting's own words that this answers, copied exactly, one phrase or sentence of at most 25 words. The applicant sees it as the reason for the choice. Use "" when nothing in the posting asks for it.
@@ -165,11 +165,17 @@ export function fillPage(
   room: number,
 ): BulletRef[] {
   const kept: BulletRef[] = [];
+  const skipped = new Set<string>();
   let left = room;
   for (const b of ranked) {
+    if (skipped.has(b.project)) continue;
     const title = kept.some((k) => k.project === b.project) ? 0 : TITLE_LINES;
     const cost = title + (lines[`${b.project}:${b.id}`] ?? 3);
-    if (cost > left) continue;
+    if (cost > left) {
+      // A shorter detail cannot stand in for an introduction that did not fit.
+      if (title) skipped.add(b.project);
+      continue;
+    }
     kept.push(b);
     left -= cost;
   }
@@ -204,9 +210,8 @@ async function measureLibrary(
 }
 
 /**
- * Writes the loosest version that fits, else the tightest. Projects print by
- * rank, and bullets within one as the library has them: what it is, then
- * what it proved.
+ * Keep the selected opening bullet first, even if a supporting detail
+ * appears earlier in the library. Use the loosest version that fits.
  */
 export async function printChoice(
   root: string,
@@ -216,11 +221,7 @@ export async function printChoice(
   pick: Choice,
 ): Promise<Layout> {
   const fitOrder = [...new Set(pick.bullets.map((b) => b.project))];
-  const inOrder = library.flatMap((p) =>
-    p.bullets
-      .filter((b) => pick.bullets.some((x) => x.project === p.id && x.id === b.id))
-      .map((b) => ({ project: p.id, id: b.id })),
-  );
+  const inOrder = knownBullets(pick.bullets, library);
   let layout: Layout | undefined;
   for (const knobs of SPACINGS) {
     await writeFile(typ, buildResumeTyp({ ...base, fitOrder, ...pick, bullets: inOrder }, knobs));

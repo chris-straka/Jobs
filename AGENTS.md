@@ -69,9 +69,11 @@ When asked to tailor an application:
 
 ## Writing resume wording
 
-Never show Chris a first draft. Write at least three versions, run each through
-the checklist, drop any that fails, and show the best one with its weakest
-point. Fix what the checklist finds yourself; Chris shouldn't have to.
+Read [the hiring manager's checklist](templates/resume-checklist.md) before
+selecting or rewriting bullets. Write at least three versions and keep the best
+one. Open the finished PDF and read just the project titles and first bullets
+without the notes or repositories. Fix any project a stranger could not explain.
+Tell Chris which evidence is strongest and where its limits are.
 
 **Every line, summary or bullet**
 
@@ -83,12 +85,13 @@ point. Fix what the checklist finds yourself; Chris shouldn't have to.
    code", "eager to learn", "supports data reporting").
 4. **Plain words.** No jargon from inside a project ("medallion", "twin").
    Read it aloud: if it sounds odd, small, or like boasting, rewrite it.
-5. **Honest number.** Prefer one. Say when it comes from a test or simulation,
-   and be able to answer "compared with what?". A speed-up from skipping work
-   that was already done, like a cached rerun, doesn't count. Neither does
-   improving on a first version that was simply broken ("from 0 to 703").
-6. **Survives the follow-up.** Chris could explain it for five minutes, and the
-   project's README or history backs it up. Check there before writing it.
+5. **Meaningful evidence.** Include a number only when the context explains
+   its significance. A recovery test can make a stronger case than a row count.
+   Avoid misleading comparisons with cached runs or broken baselines.
+6. **Survives the follow-up.** Verify claims in the project. Check the code
+   path and test assertions behind strong guarantees. Distinguish a test you
+   read from one you ran. Put mechanisms, counterexamples and limits in the
+   private interview guide.
 
 **Bullets** start with a strong past-tense verb (built, cut, proved, automated,
 designed), say what the thing does for someone, and cover one point in at most
