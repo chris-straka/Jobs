@@ -25,7 +25,7 @@ import {
   type Ranked,
   RANKED_FILE,
   requiredBullets,
-  SPACINGS,
+  spacingsFor,
   withFacts,
 } from "./tailor.js";
 
@@ -49,11 +49,11 @@ export function readChoice(typ: string): SavedChoice | null {
     track,
     region,
     summary: field("summary"),
-    skills: skills.flatMap(([, line]) => line.split(", ")),
+    skills: /^  skills: none,$/m.test(typ) ? null : skills.flatMap(([, line]) => line.split(", ")),
     bullets,
   };
   const fitOrder = [...new Set(bullets.map((b) => b.project))];
-  const ours = SPACINGS.some(
+  const ours = spacingsFor(choice.skills).some(
     (knobs) => buildResumeTyp({ ...choice, fitOrder }, knobs).trim() === typ.trim(),
   );
   return ours && bullets.length > 0 ? choice : null;
@@ -166,7 +166,7 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
       );
       pick = {
         ...choice,
-        skills: approved?.displaySkills ?? choice.skills,
+        skills: choice.skills === null ? null : (approved?.displaySkills ?? choice.skills),
         summary: text ?? choice.summary,
         bullets: [...choice.bullets, ...added],
       };

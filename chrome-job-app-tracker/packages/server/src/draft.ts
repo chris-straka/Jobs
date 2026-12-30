@@ -5,8 +5,8 @@ export interface DraftInput {
   region: string;
   /** Left out, the template prints the track's default. */
   summary?: string;
-  /** Every skill in the order to show; empty keeps the track default. */
-  skills?: string[];
+  /** An empty list keeps the track default. Null hides the section for this resume. */
+  skills?: string[] | null;
   bullets: BulletRef[];
   /** Project ids ordered by fit rank — suggested projects follow this order. */
   fitOrder: string[];
@@ -81,11 +81,14 @@ export function buildResumeTyp(input: DraftInput, knobs?: DraftKnobs): string {
     .join("\n");
 
   const summary = input.summary ? `  summary: "${esc(input.summary)}",\n` : "";
-  const skills = input.skills?.length
-    ? `  skills: (${skillLines(input.skills)
-        .map((l) => `"${esc(l)}",`)
-        .join(" ")}),\n`
-    : "";
+  const skills =
+    input.skills === null
+      ? "  skills: none,\n"
+      : input.skills?.length
+        ? `  skills: (${skillLines(input.skills)
+            .map((l) => `"${esc(l)}",`)
+            .join(" ")}),\n`
+        : "";
 
   return `#import "../../templates/lib.typ": resume
 

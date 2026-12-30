@@ -94,7 +94,7 @@ describe("capture end to end", () => {
     await writeFile(
       path.join(tmp, "content", "summaries.yml"),
       `summaries:
-  - { id: other, track: swe, text: "Not this one." }
+  - { id: other, track: swe, text: "Not this one.", display_skills: ["SQL"] }
   - { id: data, track: swe, text: "Engineer who proves it in {skills}.", skills: [SQL], backed_by: ["dbmodel:normalize"] }
   - { id: excluded, track: swe, text: "Should never appear.", backed_by: ["hci:prototypes"] }
 `,
@@ -234,6 +234,14 @@ describe("capture end to end", () => {
       expect(edited).not.toContain('"arch"');
       expect(edited.indexOf('"outbox"')).toBeLessThan(edited.indexOf('"head-of-line"'));
       expect(edited).toContain('"normalize"');
+      // A per-application omission survives even a summary with its own skills.
+      const file = path.join(tmp, body.folder, "resume.typ");
+      await writeFile(file, edited.replace(/^  skills: .*$/m, "  skills: none,"));
+      await changeResume(tmp, { folder: body.folder, part: "summary", to: "other" });
+      const swapped = await readFile(file, "utf8");
+      expect(swapped).toContain('summary: "Not this one."');
+      expect(swapped).toContain("  skills: none,");
+      expect((await saved("/edit")).status).toBe(200);
       const personal = path.join(tmp, body.folder, "interview-prep.md");
       await writeFile(personal, "My own notes");
       expect(() => writePrep(tmp, body.folder)).toThrow();

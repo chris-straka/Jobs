@@ -81,7 +81,9 @@ asks for that a project on that resume uses, going by the project's `stack`.
 With fewer than two, the summary's own `skills` fill it. It follows the bullets
 when one is swapped, unless you worded the summary yourself.
 An optional `display_skills` list on an approved summary sets the skills
-section for that selection.
+section for that selection. To omit the section for one application, set
+`skills: none,` in its `resume.typ` and run `ja build <folder>`. The editor
+keeps that choice when you change the summary or bullets.
 
 ### Changing a resume
 

@@ -71,7 +71,22 @@ export interface Choice {
   summary?: string;
   /** Most important first: what is last goes first when the page is full. */
   bullets: BulletRef[];
-  skills: string[];
+  skills: string[] | null;
+}
+
+/** Use the space freed by an omitted skills section between projects and bullets. */
+export function spacingsFor(skills: Choice["skills"]) {
+  if (skills !== null) return SPACINGS;
+  return [
+    {
+      leading: "0.40em",
+      bulletGap: "8pt",
+      sectionGap: "19pt",
+      projectGap: "17pt",
+      fontSize: "11pt",
+    },
+    ...SPACINGS,
+  ];
 }
 
 export interface TailorInput {
@@ -278,7 +293,7 @@ export async function printChoice(
   const fitOrder = [...new Set(pick.bullets.map((b) => b.project))];
   const inOrder = knownBullets(pick.bullets, library);
   let layout: Layout | undefined;
-  for (const knobs of SPACINGS) {
+  for (const knobs of spacingsFor(pick.skills)) {
     await writeFile(typ, buildResumeTyp({ ...base, fitOrder, ...pick, bullets: inOrder }, knobs));
     layout = measureResume(root, typ);
     if (layout.pages === 1) break;
