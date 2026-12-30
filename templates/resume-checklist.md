@@ -22,9 +22,10 @@ job posting and one printed page. I may never open a repository.
    sample sizes, test inputs, settings and counts of internal steps. Save useful
    test details for interview practice.
 6. **What earns an interview?** Order each project's bullets by impact
-   for this job. Follow the project's approved order where supplied.
-   Keep a technical guarantee when it explains a
-   useful result. Leave secondary details for last and cut them first.
+   for this job. Compare the results against the responsibilities I value
+   most. Put the clearest proof first, even if it appears last in the
+   library. Keep a technical guarantee when it explains a useful result.
+   Leave secondary details for last and cut them first.
    Each bullet must add a different reason to interview the applicant.
    Check that the applicant can explain the example and its limits.
 7. **Does it still work on the page?** Read the selected bullets in print

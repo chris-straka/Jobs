@@ -55,23 +55,24 @@ has questions, evidence from the page, short practice exercises and any
 matching quotes from the posting. **Back to résumé** returns to the same
 preview. Missing quotes mean the tracker has no verified excerpt to show.
 
-The model orders projects by fit and chooses relevant evidence for each job.
-The first bullet should make the strongest useful result clear to a reader
-who has seen only the project title.
+When you choose **Save**, the model reads the role and posting, selects
+approved bullets and ranks them separately within each project. Rank 1 is
+the clearest evidence for this employer's most important work. For example,
+the same project might lead with outage recovery for an operations role or
+with report automation for an analyst role. No project has a fixed opener.
 
-In `content/projects.yml`, a project can set an order such as
-`impact_order: [recovery, validation, dashboard]`. When a new draft includes
-that project, the server opens with `recovery` if eligible, even if the model
-missed it. Of the other bullets selected, `validation` precedes `dashboard`,
-then unlisted bullets follow in their ranked order. The server applies this
-order before fitting the page and when swapping bullets or summaries in a
-saved draft. Rewording alone keeps the printed order.
+The model's overall shortlist sets the priority for space on the page. The
+server puts the strongest results into each project's earliest slots before
+fitting. Ties keep the shortlist order. Missing ranks follow ranked evidence.
+The page reserves room for summary evidence and the first bullet of each
+project that supports the summary.
 
-Without a set order, the model picks the strongest opening result. If it
-omits one, the server tries the project's `overview`, then the first direct
-match, then the first selected bullet. Direct matches normally precede
-supporting details. The page reserves room for summary evidence and its
-opening bullets without moving those projects to the top.
+The resulting order stays in the application's private `ranked.json`.
+Reopening, rebuilding and marking applied preserve the printed order.
+Rewording also keeps that order. Swaps use this posting's saved ranks.
+When a swap or summary adds an unranked option, the editor asks the model
+to compare just the affected projects' candidates against the saved posting.
+If that request is unavailable, new options follow the previously ranked ones.
 
 The private guide follows the printed order after fitting or editing. The
 model suggests questions and exercises in the same request. Local practice
@@ -196,9 +197,8 @@ bun run build      # bundle the extension to packages/extension/dist
 bun run format     # prettier --write
 ```
 
-There are ten tests on purpose. They cover only what would hurt: losing or
-half-saving an application, a resume that isn't one page of approved bullets,
-and private details reaching the public progress page.
+The tests cover saving and rolling back applications, fitting approved evidence
+in the right order on one page and keeping private details off the progress page.
 
 ## Progress page
 

@@ -8,7 +8,7 @@ import { setProjectExcluded, writePrep } from "@jat/core";
 import { changeResume, rewordOptions } from "./edit.js";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
-import { applyImpactOrder, fillPage, rankByImpact, requiredBullets } from "./tailor.js";
+import { fillPage, rankByImpact, requiredBullets } from "./tailor.js";
 
 const REAL_ROOT = repoRoot();
 const JD =
@@ -68,70 +68,58 @@ describe("capture end to end", () => {
     const lines = { "a:opening": 3, "a:detail": 1, "b:overview": 2 };
     expect(fillPage([opening, detail, other], lines, 4)).toEqual([other]);
     expect(fillPage([opening, detail, other], lines, 6)).toEqual([opening, detail]);
-    // A missing introduction must come from the eligible library, even
-    // when a secondary detail is mandatory evidence for the summary.
-    const library = [
-      {
-        id: "a",
-        name: "Reports",
-        overview: opening.id,
-        bullets: [opening, detail].map(({ id }) => ({ id, text: id })),
-      },
-      {
-        id: "b",
-        name: "Alerts",
-        overview: "unknown",
-        bullets: [{ id: other.id, text: "Live alerts" }],
-      },
-    ];
-    const ordered = rankByImpact([other, { ...detail, impact: "supporting" }], [detail], library);
-    expect(ordered).toEqual([other, opening, detail]);
-    expect(requiredBullets(ordered, [detail])).toEqual(new Set(["a:detail", "a:opening"]));
+    expect(requiredBullets([other, opening, detail], [detail])).toEqual(
+      new Set(["a:detail", "a:opening"]),
+    );
   });
 
-  it("keeps the strongest result first even if the model omits it", () => {
-    const result = { project: "a", id: "result" };
-    const detail = { project: "a", id: "detail" };
-    const proof = { project: "a", id: "proof" };
-    const other = { project: "b", id: "other" };
-    const library = [
-      {
-        id: "a",
-        name: "Reports",
-        bullets: [result, detail, proof].map(({ id }) => ({ id, text: id })),
-      },
-      { id: "b", name: "Alerts", bullets: [{ id: other.id, text: "Alert" }] },
+  it("fits the strongest eligible evidence for this job in each project's slots", () => {
+    const a = { project: "a", id: "data" };
+    const b = { project: "b", id: "data" };
+    const c = { project: "a", id: "recovery" };
+    const d = { project: "b", id: "recovery" };
+    const proof = { project: "b", id: "proof" };
+    const library = ["a", "b"].map((id) => ({
+      id,
+      name: id,
+      bullets: ["data", "recovery", "proof"].map((id) => ({ id, text: id })),
+    }));
+    const picks = [
+      { ...a, rank: 2 },
+      { ...b, rank: 1 },
+      { ...c, rank: 1 },
+      { ...d, rank: 2 },
+      { ...a, rank: 1 },
+      { ...b, id: "unknown", rank: 1 },
     ];
-    const ordered = [{ ...library[0], impactOrder: ["result", "proof", "detail"] }, library[1]];
-    const picks = [{ ...detail, impact: "overview" }, other];
-    const ranked = rankByImpact(picks, [proof], ordered);
-    expect(ranked).toEqual([result, proof, other, detail]);
-    expect(requiredBullets(ranked, [proof])).toEqual(new Set(["a:result", "a:proof"]));
-    expect(rankByImpact(picks, [], ordered)).toEqual([result, detail, other]);
-    // A deliberate swap can remove the opener. Keep other projects in their slots.
-    expect(applyImpactOrder([detail, other, proof], ordered)).toEqual([proof, other, detail]);
-    const unavailable = [{ ...library[0], impactOrder: ["missing"] }, library[1]];
-    expect(rankByImpact(picks, [], unavailable)).toEqual([detail, other]);
-    const direct = { ...proof, impact: "direct" };
-    const secondary = { ...result, impact: "supporting" };
-    expect(rankByImpact([secondary, direct, ...picks], [], library)).toEqual([
-      detail,
-      proof,
-      other,
-      result,
-    ]);
-    expect(rankByImpact([secondary, direct], [], library)).toEqual([proof, result]);
+    const ranked = rankByImpact(picks, [proof], library);
+    expect(ranked).toEqual([c, b, a, d, proof]);
+    expect(requiredBullets(ranked, [proof])).toEqual(new Set(["b:proof", "b:data"]));
+    expect(fillPage(ranked, {}, 10)).toEqual([c, b]);
+    // No library opener is inserted on missing ranks or a partial selection.
+    expect(rankByImpact([c, b, a], [], library)).toEqual([c, b, a]);
+    expect(
+      rankByImpact(
+        [
+          { ...d, rank: -1 },
+          { ...b, rank: 1 },
+        ],
+        [],
+        library,
+      ),
+    ).toEqual([b, d]);
   });
 
   it("uses the approved summary with its proof, fits one page, and says why", async () => {
     const tmp = await mkFixture();
+    // A stale setting in a private library cannot override a posting.
     const projects = path.join(tmp, "content", "projects.yml");
     const library = Bun.YAML.parse(await readFile(projects, "utf8")) as {
       projects: { id: string; impact_order?: string[] }[];
     };
     library.projects.find((p) => p.id === "telemetry")!.impact_order = [
-      "api-relay",
       "arch",
+      "api-relay",
       "outbox",
     ];
     await writeFile(projects, Bun.YAML.stringify(library));
@@ -151,17 +139,17 @@ describe("capture end to end", () => {
         { project: "telemetry", id: "nope" },
         { project: "nope", id: "arch" },
         { project: "hci", id: "prototypes", question: "Excluded question?" },
-        // The model reverses the configured priorities and picks the wrong opener.
+        // Keep array order fixed. Only ranks change with the posting.
         {
           project: "telemetry",
           id: "outbox",
-          impact: "overview",
+          rank: 3,
           question: "When can an alert repeat?",
         },
         {
           project: "telemetry",
           id: "arch",
-          impact: "supporting",
+          rank: 2,
           quote: "backend engineer",
           question: "How do retries work?",
           drill: "Trace a retry.",
@@ -169,11 +157,14 @@ describe("capture end to end", () => {
         {
           project: "telemetry",
           id: "api-relay",
-          impact: "direct",
+          rank: 1,
           quote: "Five days in a castle",
         },
-        ...telemetry.map((id) => ({ project: "telemetry", id })),
-        ...["mtls", "outbox", "dlq", "tracing"].map((id) => ({ project: "telemetry", id })),
+        ...[...telemetry, "mtls", "outbox", "dlq", "tracing"].map((id, i) => ({
+          project: "telemetry",
+          id,
+          rank: i + 4,
+        })),
         { project: "hci", id: "prototypes" },
       ],
       skills: ["Kafka", "Invented", "SQL"],
@@ -187,8 +178,17 @@ describe("capture end to end", () => {
     globalThis.fetch = (async (url: unknown, init?: unknown) => {
       if (String(url).startsWith("http://model.test")) {
         requests.push(String((init as RequestInit).body));
+        const request = requests.at(-1)!;
+        const reply = structuredClone(canned);
+        if (request.includes("Recover unsent alerts")) {
+          reply.bullets[3].rank = 1;
+          reply.bullets[5].rank = 3;
+        } else if (request.includes("Return every supplied bullet once")) {
+          reply.bullets.push({ project: "telemetry", id: "head-of-line", rank: 1, quote: "" });
+          reply.bullets[5].rank = 2;
+        }
         return new Response(
-          JSON.stringify({ choices: [{ message: { content: JSON.stringify(canned) } }] }),
+          JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }),
           {
             headers: { "content-type": "application/json" },
           },
@@ -234,7 +234,8 @@ describe("capture end to end", () => {
       // A rewrite sees the same checklist and only facts relevant to the selection.
       const review = await readFile(path.join(tmp, "templates", "resume-checklist.md"), "utf8");
       expect(requests[0]).toContain(review.split("\n")[0]);
-      expect(requests[0]).toContain("[api-relay] (required opener)");
+      expect(requests[0]).toContain("Backend Engineer");
+      expect(requests[0]).not.toContain("(required opener)");
       expect(typ).toContain('"api-relay"');
       expect(typ).toContain('"outbox"');
       expect(typ.indexOf('"api-relay"')).toBeLessThan(typ.indexOf('"arch"'));
@@ -271,11 +272,29 @@ describe("capture end to end", () => {
       expect(guide).not.toContain("Five days in a castle");
       expect(guide.match(/^### /gm)?.length).toBe(spots.length - 1);
       expect((await saved("/prep", "applications/.")).status).toBe(400);
-      // Simulate a draft saved before the project got its impact order.
-      const fileRanked = path.join(tmp, body.folder, "ranked.json");
-      const stale = JSON.parse(await readFile(fileRanked, "utf8"));
-      [stale.bullets[0], stale.bullets[2]] = [stale.bullets[2], stale.bullets[0]];
-      await writeFile(fileRanked, JSON.stringify(stale));
+      // The same candidates in a second posting must print in a different order.
+      const other = await fetch(`${base}/api/capture`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          url: "https://example.com/jobs/46",
+          company: "Acme",
+          role: "Reliability Engineer",
+          track: "swe",
+          region: "uk",
+          description: "Recover unsent alerts after a crash. " + JD,
+        }),
+      });
+      expect(other.status).toBe(200);
+      const { folder: second } = (await other.json()) as { folder: string };
+      const secondTyp = await readFile(path.join(tmp, second, "resume.typ"), "utf8");
+      expect(secondTyp).toContain('"outbox", "arch", "api-relay"');
+      const secondGuide = await readFile(path.join(tmp, second, "interview-prep.md"), "utf8");
+      expect(secondGuide).toContain("When can an alert repeat?");
+      expect(secondGuide.indexOf("When can an alert repeat?")).toBeLessThan(
+        secondGuide.indexOf("Trace a retry."),
+      );
+      const count = requests.length;
       await changeResume(tmp, {
         folder: body.folder,
         part: "telemetry:arch",
@@ -285,7 +304,10 @@ describe("capture end to end", () => {
       expect(edited).not.toContain('"arch"');
       expect(edited).toContain('"api-relay"');
       expect(edited.indexOf('"api-relay"')).toBeLessThan(edited.indexOf('"outbox"'));
-      expect(edited.indexOf('"outbox"')).toBeLessThan(edited.indexOf('"head-of-line"'));
+      expect(requests.length).toBe(count + 1);
+      expect(requests.at(-1)).toContain("Backend engineer.");
+      expect(requests.at(-1)).not.toContain("Recover unsent alerts");
+      expect(edited).toContain('"head-of-line", "api-relay", "outbox"');
       expect(edited).toContain('"normalize"');
       // A per-application omission survives even a summary with its own skills.
       const file = path.join(tmp, body.folder, "resume.typ");
@@ -294,6 +316,9 @@ describe("capture end to end", () => {
       const swapped = await readFile(file, "utf8");
       expect(swapped).toContain('summary: "Not this one."');
       expect(swapped).toContain("  skills: none,");
+      expect(swapped).toContain('"head-of-line", "api-relay", "outbox"');
+      expect(requests.length).toBe(count + 1);
+      expect(await readFile(path.join(tmp, second, "resume.typ"), "utf8")).toBe(secondTyp);
       expect((await saved("/edit")).status).toBe(200);
       const personal = path.join(tmp, body.folder, "interview-prep.md");
       await writeFile(personal, "My own notes");

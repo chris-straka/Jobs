@@ -13,8 +13,6 @@ const ProjectsFile = z.object({
       name: z.string(),
       stack: z.string().default(""),
       context: z.string().default(""),
-      overview: z.string().optional(),
-      impact_order: z.array(z.string()).optional(),
       bullets: z
         .array(z.object({ id: z.string(), text: z.string(), retired: z.boolean().default(false) }))
         .default([]),
@@ -274,8 +272,6 @@ function loadLibraryFrom(raw: string): LibraryProject[] {
     name: p.name,
     stack: p.stack,
     context: p.context,
-    overview: p.overview,
-    impactOrder: p.impact_order,
     bullets: p.bullets.map((b) => ({ id: b.id, text: b.text, retired: b.retired })),
   }));
 }
