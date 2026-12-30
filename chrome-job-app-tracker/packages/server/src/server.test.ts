@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { EditResponse, SavedResponse } from "@jat/shared";
 import { setProjectExcluded, writePrep } from "@jat/core";
-import { rewordOptions } from "./edit.js";
+import { changeResume, rewordOptions } from "./edit.js";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
-import { fillPage } from "./tailor.js";
+import { fillPage, rankByImpact, requiredBullets } from "./tailor.js";
 
 const REAL_ROOT = repoRoot();
 const JD =
@@ -68,6 +68,25 @@ describe("capture end to end", () => {
     const lines = { "a:opening": 3, "a:detail": 1, "b:overview": 2 };
     expect(fillPage([opening, detail, other], lines, 4)).toEqual([other]);
     expect(fillPage([opening, detail, other], lines, 6)).toEqual([opening, detail]);
+    // A missing introduction must come from the eligible library, even
+    // when a secondary detail is mandatory evidence for the summary.
+    const library = [
+      {
+        id: "a",
+        name: "Reports",
+        overview: opening.id,
+        bullets: [opening, detail].map(({ id }) => ({ id, text: id })),
+      },
+      {
+        id: "b",
+        name: "Alerts",
+        overview: "unknown",
+        bullets: [{ id: other.id, text: "Live alerts" }],
+      },
+    ];
+    const ordered = rankByImpact([other, { ...detail, impact: "supporting" }], [detail], library);
+    expect(ordered).toEqual([other, opening, detail]);
+    expect(requiredBullets(ordered, [detail])).toEqual(new Set(["a:detail", "a:opening"]));
   });
 
   it("uses the approved summary with its proof, fits one page, and says why", async () => {
@@ -88,14 +107,27 @@ describe("capture end to end", () => {
         { project: "telemetry", id: "nope" },
         { project: "nope", id: "arch" },
         { project: "hci", id: "prototypes", question: "Excluded question?" },
-        // The selected opener comes later in the source library.
-        { project: "telemetry", id: "api-relay", quote: "Five days in a castle" },
+        // A less important detail came first. The model's chosen introduction
+        // and the direct evidence must precede it on both the PDF and the guide.
+        {
+          project: "telemetry",
+          id: "outbox",
+          impact: "supporting",
+          question: "When can an alert repeat?",
+        },
         {
           project: "telemetry",
           id: "arch",
+          impact: "direct",
           quote: "backend engineer",
           question: "How do retries work?",
           drill: "Trace a retry.",
+        },
+        {
+          project: "telemetry",
+          id: "api-relay",
+          impact: "overview",
+          quote: "Five days in a castle",
         },
         ...telemetry.map((id) => ({ project: "telemetry", id })),
         ...["mtls", "outbox", "dlq", "tracing"].map((id) => ({ project: "telemetry", id })),
@@ -160,6 +192,7 @@ describe("capture end to end", () => {
       const review = await readFile(path.join(tmp, "templates", "resume-checklist.md"), "utf8");
       expect(requests[0]).toContain(review.split("\n")[0]);
       expect(typ.indexOf('"api-relay"')).toBeLessThan(typ.indexOf('"arch"'));
+      expect(typ.indexOf('"arch"')).toBeLessThan(typ.indexOf('"outbox"'));
       await rewordOptions(tmp, body.folder, "telemetry:api-relay");
       expect(requests.at(-1)).toContain(review.split("\n")[0]);
       expect(requests.at(-1)).toContain("CURRENT OPENING BULLET");
@@ -185,10 +218,22 @@ describe("capture end to end", () => {
       const { guide } = (await prep.json()) as { guide: string };
       expect(guide).toContain("How do retries work?");
       expect(guide).toContain("Trace a retry.");
+      expect(guide.indexOf("Trace a retry.")).toBeLessThan(
+        guide.indexOf("When can an alert repeat?"),
+      );
       expect(guide).not.toContain("Excluded question?");
       expect(guide).not.toContain("Five days in a castle");
       expect(guide.match(/^### /gm)?.length).toBe(spots.length - 1);
       expect((await saved("/prep", "applications/.")).status).toBe(400);
+      await changeResume(tmp, {
+        folder: body.folder,
+        part: "telemetry:arch",
+        to: "telemetry:head-of-line",
+      });
+      const edited = await readFile(path.join(tmp, body.folder, "resume.typ"), "utf8");
+      expect(edited).not.toContain('"arch"');
+      expect(edited.indexOf('"outbox"')).toBeLessThan(edited.indexOf('"head-of-line"'));
+      expect(edited).toContain('"normalize"');
       const personal = path.join(tmp, body.folder, "interview-prep.md");
       await writeFile(personal, "My own notes");
       expect(() => writePrep(tmp, body.folder)).toThrow();

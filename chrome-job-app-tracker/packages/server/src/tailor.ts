@@ -102,10 +102,11 @@ const RESUME_PROMPT = `You choose what goes on a one-page resume for one job pos
 
 The reader is the person hiring. They wrote the posting, know the job, and give each resume under a minute. Make the strongest true case that this applicant can do this work, using only what is in the LIBRARY.
 
-Reply with JSON only: {"summary": string, "summary_quote": string, "bullets": [{"project": string, "id": string, "quote": string, "question": string, "drill": string}], "skills": [string], "asked": [string]}
+Reply with JSON only: {"summary": string, "summary_quote": string, "bullets": [{"project": string, "id": string, "impact": "overview" | "direct" | "supporting", "quote": string, "question": string, "drill": string}], "skills": [string], "asked": [string]}
 
 summary: the id of the one in SUMMARIES that fits this posting best. The bullets that prove it are put on the page for you.
-bullets: up to 15 project/id pairs from the LIBRARY, ranked, most convincing first. Include the chosen summary's supporting bullets in this ranking. The first occurrence of each project becomes its opening bullet. Choose one that explains the task and useful result to a stranger. Rank supporting evidence after it. Read just the opening bullets against the posting before returning your choices. Skip projects that need outside context.
+bullets: up to 15 project/id pairs from the LIBRARY, ranked by hiring value for this posting. Include the chosen summary's supporting bullets. Introduce the best matching project first. You can interleave projects to prioritize individual bullets when space is scarce.
+impact: give each project exactly one "overview" explaining the task and useful result to a stranger. Mark evidence that directly addresses a top responsibility "direct". Mark secondary details "supporting". Within each group, put the result most likely to earn an interview first. Prefer distinct, demonstrated outcomes and relevant engineering guarantees. Omit repeated or weak details. Read just the opening bullets against the posting before returning your choices.
 question: one concrete interview question under 35 words about that bullet, relevant to this role. Ask about a mechanism, test, failure mode or trade-off. Do not assume personal authorship or invent experience. End with a question mark.
 drill: one short practice exercise for answering that question aloud. Use only the bullet's facts. For example, trace one input or describe how to check a result. Never include commands, links or personal information.
 quote and summary_quote: the posting's own words that this answers, copied exactly, one phrase or sentence of at most 25 words. The applicant sees it as the reason for the choice. Use "" when nothing in the posting asks for it.
@@ -134,7 +135,9 @@ export function libraryText(library: LibraryProject[]): string {
   return library
     .map((p) => {
       const about = [p.stack, p.context].filter(Boolean).join(" | ");
-      const bullets = p.bullets.map((b) => `  [${b.id}] ${b.text}`).join("\n");
+      const bullets = p.bullets
+        .map((b) => `  [${b.id}] ${p.overview === b.id ? "(overview) " : ""}${b.text}`)
+        .join("\n");
       return `${p.id}: ${p.name}${about ? ` | ${about}` : ""}\n${bullets}`;
     })
     .join("\n");
@@ -153,6 +156,58 @@ export function knownBullets(value: unknown, library: LibraryProject[]): BulletR
     kept.push({ project: String(project), id: String(id) });
   }
   return kept;
+}
+
+const key = (b: BulletRef) => b.project + ":" + b.id;
+
+/** Keep the posting's project order. Introduce each project at its first
+ * mention, then give direct evidence space before secondary details. */
+export function rankByImpact(
+  value: unknown,
+  proof: BulletRef[],
+  library: LibraryProject[],
+): BulletRef[] {
+  const chosen = knownBullets(value, library);
+  if (!chosen.length) throw new Error("the model chose no bullets");
+  const ranked = knownBullets([...chosen, ...proof], library);
+  const impact = new Map<string, unknown>();
+  for (const b of Array.isArray(value) ? value : []) {
+    if (b && !impact.has(key(b))) impact.set(key(b), b.impact);
+  }
+  const openers = new Map<string, BulletRef>();
+  for (const b of chosen) {
+    if (impact.get(key(b)) === "overview" && !openers.has(b.project)) openers.set(b.project, b);
+  }
+  // Only an eligible, approved overview may be added to a partial response.
+  for (const p of library) {
+    if (!openers.has(p.id) && p.overview && p.bullets.some((b) => b.id === p.overview)) {
+      openers.set(p.id, { project: p.id, id: p.overview });
+    }
+  }
+  const primary: BulletRef[] = [];
+  const supporting: BulletRef[] = [];
+  const introduced = new Set<string>();
+  for (const b of ranked) {
+    const opener = openers.get(b.project);
+    if (!introduced.has(b.project)) {
+      introduced.add(b.project);
+      primary.push(opener ?? b);
+      if (!opener) continue;
+    }
+    if (b.id === opener?.id) continue;
+    (impact.get(key(b)) === "supporting" ? supporting : primary).push(b);
+  }
+  return [...primary, ...supporting];
+}
+
+/** If a summary requires a detail, keep its introduction through both fitting passes. */
+export function requiredBullets(ranked: BulletRef[], proof: BulletRef[]): Set<string> {
+  const required = new Set(proof.map(key));
+  const needsOpening = new Set(proof.map((b) => b.project));
+  for (const b of ranked) {
+    if (needsOpening.delete(b.project)) required.add(key(b));
+  }
+  return required;
 }
 
 /** A project's title and the space around it, in lines. */
@@ -265,17 +320,13 @@ export async function tailorResume(
   // A project may have been switched off during a long model run.
   library = inUse(loadLibrary(root));
   summaries = availableSummaries(root, track, library);
-  const chosen = knownBullets(json.bullets, library);
-  if (chosen.length === 0) throw new Error("the model chose no bullets");
   const summary = summaries.find((x) => x.id === json.summary) ?? summaries.at(0);
   const proof = (summary?.backedBy ?? []).map((x) => {
     const [project, id] = x.split(":");
     return { project, id };
   });
   const quotes = quotesFrom(json, input.description.slice(0, POSTING_LIMIT));
-  const key = (b: BulletRef) => b.project + ":" + b.id;
-  // Reserve room for proof, but keep the most relevant project first in print.
-  const ranked = knownBullets([...chosen, ...proof], library);
+  const ranked = rankByImpact(json.bullets, proof, library);
   const questions: Record<string, string> = {};
   const drills: Record<string, string> = {};
   for (const b of Array.isArray(json.bullets) ? json.bullets : []) {
@@ -286,10 +337,14 @@ export async function tailorResume(
   const asked = (Array.isArray(json.asked) ? (json.asked as unknown[]) : []).filter(
     (x): x is string => typeof x === "string" && skills.includes(x),
   );
-  const selected = fillPage(knownBullets([...proof, ...ranked], library), lines, room);
+  const required = requiredBullets(ranked, proof);
+  // Stable sorting reserves space without changing the eventual print order.
+  const fitting = ranked.toSorted(
+    (a, b) => Number(required.has(key(b))) - Number(required.has(key(a))),
+  );
+  const selected = fillPage(fitting, lines, room);
   const bullets = ranked.filter((b) => selected.some((s) => key(s) === key(b)));
-  const required = new Set(proof.map(key));
-  if (proof.some((p) => !bullets.some((b) => key(p) === key(b))))
+  if ([...required].some((id) => !bullets.some((b) => key(b) === id)))
     throw new Error("Summary evidence does not fit on one page.");
   const summaryWith = (on: BulletRef[]): string | undefined =>
     summary && summaryFor(summary, asked, on, library);

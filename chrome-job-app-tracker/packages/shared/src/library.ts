@@ -13,5 +13,7 @@ export interface LibraryProject {
   /** As printed beside the name, such as "Python, FastAPI". */
   stack?: string;
   context?: string;
+  /** Approved opening bullet to use if the model omits an overview. */
+  overview?: string;
   bullets: LibraryBullet[];
 }

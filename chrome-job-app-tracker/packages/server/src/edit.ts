@@ -24,6 +24,7 @@ import {
   printChoice,
   type Ranked,
   RANKED_FILE,
+  requiredBullets,
   SPACINGS,
   withFacts,
 } from "./tailor.js";
@@ -179,13 +180,21 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
       pick = { ...choice, bullets: choice.bullets.with(at, bullet) };
     }
     const library = loadLibrary(root);
+    // Reuse the posting's ranking when a swap or summary introduces new
+    // evidence. Rewording alone must never move a bullet.
+    if (!text && ranked.bullets.length) {
+      const order = new Map(ranked.bullets.map((b, i) => [keyOf(b), i]));
+      const position = (b: BulletRef) => order.get(keyOf(b)) ?? order.size;
+      pick = { ...pick, bullets: pick.bullets.toSorted((a, b) => position(a) - position(b)) };
+    }
     const follow = (next: Choice): Choice =>
       approved ? { ...next, summary: wording(approved, next.bullets) } : next;
     pick = follow(pick);
     let layout = await printChoice(root, typ, choice, library, pick);
     // A new summary brings its proof along, so the least important make room.
+    const required = requiredBullets(pick.bullets, proof.map(refOf));
     while (layout.pages > 1 && proof.length > 0) {
-      const last = pick.bullets.findLastIndex((b) => !proof.includes(keyOf(b)));
+      const last = pick.bullets.findLastIndex((b) => !required.has(keyOf(b)));
       if (last === -1) break;
       pick = follow({ ...pick, bullets: pick.bullets.toSpliced(last, 1) });
       layout = await printChoice(root, typ, choice, library, pick);

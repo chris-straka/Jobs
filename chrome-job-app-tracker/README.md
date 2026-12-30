@@ -55,11 +55,18 @@ has questions, evidence from the page, short practice exercises and any
 matching quotes from the posting. **Back to résumé** returns to the same
 preview. Missing quotes mean the tracker has no verified excerpt to show.
 
-The model ranks projects by fit and suggests questions and exercises in
-the same request. Only approved bullets can print. Supporting bullets are
-reserved space without forcing their projects to the top. The guide follows
-the final printed order after fitting or editing. With no model suggestions,
-local practice prompts cover the selected bullets.
+The model orders projects by fit and classifies each choice as an overview,
+direct evidence of a key responsibility or a supporting detail. The server
+puts each overview first and fits direct evidence before secondary details.
+Ties keep the model's order for that posting. A project can name a fallback
+opening bullet with `overview` in `content/projects.yml`. If neither source
+names one, the first selected bullet opens the project. Only eligible library
+bullets can enter a new draft. The page reserves room for summary evidence
+and its introductions without moving those projects to the top.
+
+The private guide follows the printed order after fitting or editing. The
+model suggests questions and exercises in the same request. Local practice
+prompts cover bullets without a suggestion.
 
 `ja build` writes `interview-prep.md` locally after a successful application
 build. Keep personal notes in `notes.md`. The guide stays out of both PDFs
