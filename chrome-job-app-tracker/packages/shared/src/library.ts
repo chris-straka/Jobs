@@ -15,5 +15,7 @@ export interface LibraryProject {
   context?: string;
   /** Approved opening bullet to use if the model omits an overview. */
   overview?: string;
+  /** First ID opens the project. The others have priority when selected. */
+  impactOrder?: string[];
   bullets: LibraryBullet[];
 }

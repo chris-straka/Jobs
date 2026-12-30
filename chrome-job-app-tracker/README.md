@@ -55,14 +55,23 @@ has questions, evidence from the page, short practice exercises and any
 matching quotes from the posting. **Back to résumé** returns to the same
 preview. Missing quotes mean the tracker has no verified excerpt to show.
 
-The model orders projects by fit and classifies each choice as an overview,
-direct evidence of a key responsibility or a supporting detail. The server
-puts each overview first and fits direct evidence before secondary details.
-Ties keep the model's order for that posting. A project can name a fallback
-opening bullet with `overview` in `content/projects.yml`. If neither source
-names one, the first selected bullet opens the project. Only eligible library
-bullets can enter a new draft. The page reserves room for summary evidence
-and its introductions without moving those projects to the top.
+The model orders projects by fit and chooses relevant evidence for each job.
+The first bullet should make the strongest useful result clear to a reader
+who has seen only the project title.
+
+In `content/projects.yml`, a project can set an order such as
+`impact_order: [recovery, validation, dashboard]`. When a new draft includes
+that project, the server opens with `recovery` if eligible, even if the model
+missed it. Of the other bullets selected, `validation` precedes `dashboard`,
+then unlisted bullets follow in their ranked order. The server applies this
+order before fitting the page and when swapping bullets or summaries in a
+saved draft. Rewording alone keeps the printed order.
+
+Without a set order, the model picks the strongest opening result. If it
+omits one, the server tries the project's `overview`, then the first direct
+match, then the first selected bullet. Direct matches normally precede
+supporting details. The page reserves room for summary evidence and its
+opening bullets without moving those projects to the top.
 
 The private guide follows the printed order after fitting or editing. The
 model suggests questions and exercises in the same request. Local practice

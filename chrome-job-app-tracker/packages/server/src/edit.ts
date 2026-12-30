@@ -18,6 +18,7 @@ import type { BulletRef, ChangeRequest, EditResponse, LibraryProject } from "@ja
 import { buildResumeTyp } from "./draft.js";
 import { askJson, modelConfigFromEnv, POSTING_LIMIT } from "./model.js";
 import {
+  applyImpactOrder,
   type Choice,
   knownBullets,
   libraryText,
@@ -86,7 +87,7 @@ function readRanked(root: string, folder: string, library: LibraryProject[]): Ra
   const kept = JSON.parse(readFileSync(file, "utf8")) as Partial<Ranked>;
   return {
     asked: kept.asked ?? [],
-    bullets: knownBullets(kept.bullets, inUse(library)),
+    bullets: applyImpactOrder(knownBullets(kept.bullets, inUse(library)), library),
     quotes: kept.quotes ?? {},
     questions: kept.questions,
     drills: kept.drills,
@@ -161,7 +162,14 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
       approved = text ? undefined : summaries.find((s) => s.id === to);
       if (!text && !approved) throw new Error("That summary isn't one of yours.");
       proof = approved?.backedBy ?? [];
-      const added = knownBullets(proof.map(refOf), eligible).filter(
+      // A summary may introduce a whole new project. Respect any opener
+      // the user already swapped out on projects that are still on the page.
+      const onPage = new Set(choice.bullets.map((b) => b.project));
+      const evidence = proof.map(refOf).flatMap((b) => {
+        const first = eligible.find((p) => p.id === b.project)?.impactOrder?.[0];
+        return first && !onPage.has(b.project) ? [{ project: b.project, id: first }, b] : [b];
+      });
+      const added = knownBullets(evidence, eligible).filter(
         (b) => !choice.bullets.some((x) => keyOf(x) === keyOf(b)),
       );
       pick = {
@@ -182,10 +190,11 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
     const library = loadLibrary(root);
     // Reuse the posting's ranking when a swap or summary introduces new
     // evidence. Rewording alone must never move a bullet.
-    if (!text && ranked.bullets.length) {
+    if (!text) {
       const order = new Map(ranked.bullets.map((b, i) => [keyOf(b), i]));
       const position = (b: BulletRef) => order.get(keyOf(b)) ?? order.size;
-      pick = { ...pick, bullets: pick.bullets.toSorted((a, b) => position(a) - position(b)) };
+      const selected = pick.bullets.toSorted((a, b) => position(a) - position(b));
+      pick = { ...pick, bullets: applyImpactOrder(selected, library) };
     }
     const follow = (next: Choice): Choice =>
       approved ? { ...next, summary: wording(approved, next.bullets) } : next;
@@ -205,7 +214,10 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
     // What was swapped out can always be swapped back in.
     const kept: Ranked = {
       ...ranked,
-      bullets: [...new Set([...ranked.bullets, ...choice.bullets].map(keyOf))].map(refOf),
+      bullets: applyImpactOrder(
+        [...new Set([...ranked.bullets, ...choice.bullets, ...pick.bullets].map(keyOf))].map(refOf),
+        library,
+      ),
     };
     writeFileSync(path.join(root, folder, RANKED_FILE), JSON.stringify(kept));
   } catch (err) {
@@ -219,7 +231,7 @@ const REWORD_PROMPT = `You reword one part of a resume for one job posting. The 
 
 Reply with JSON only: {"options": [string, string, string]}, three versions that differ in what they lead with.
 
-For a project's opening bullet, explain what the software does and who uses the result. For a later bullet, add evidence about a distinct problem or guarantee. Read it alongside the other selected bullets so it makes sense in context. Keep the claim of the current bullet.
+For a project's opening bullet, lead with the strongest useful result the current facts support. A stranger reading only the title and first bullet should understand what the software does and why it matters. For a later bullet, show a distinct problem or guarantee. Read it alongside the other selected bullets so it makes sense in context. Keep the claim of the current bullet.
 
 Each version:
 - says what changed or was proved, not what was done all day

@@ -8,7 +8,7 @@ import { setProjectExcluded, writePrep } from "@jat/core";
 import { changeResume, rewordOptions } from "./edit.js";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
-import { fillPage, rankByImpact, requiredBullets } from "./tailor.js";
+import { applyImpactOrder, fillPage, rankByImpact, requiredBullets } from "./tailor.js";
 
 const REAL_ROOT = repoRoot();
 const JD =
@@ -89,8 +89,52 @@ describe("capture end to end", () => {
     expect(requiredBullets(ordered, [detail])).toEqual(new Set(["a:detail", "a:opening"]));
   });
 
+  it("keeps the strongest result first even if the model omits it", () => {
+    const result = { project: "a", id: "result" };
+    const detail = { project: "a", id: "detail" };
+    const proof = { project: "a", id: "proof" };
+    const other = { project: "b", id: "other" };
+    const library = [
+      {
+        id: "a",
+        name: "Reports",
+        bullets: [result, detail, proof].map(({ id }) => ({ id, text: id })),
+      },
+      { id: "b", name: "Alerts", bullets: [{ id: other.id, text: "Alert" }] },
+    ];
+    const ordered = [{ ...library[0], impactOrder: ["result", "proof", "detail"] }, library[1]];
+    const picks = [{ ...detail, impact: "overview" }, other];
+    const ranked = rankByImpact(picks, [proof], ordered);
+    expect(ranked).toEqual([result, proof, other, detail]);
+    expect(requiredBullets(ranked, [proof])).toEqual(new Set(["a:result", "a:proof"]));
+    expect(rankByImpact(picks, [], ordered)).toEqual([result, detail, other]);
+    // A deliberate swap can remove the opener. Keep other projects in their slots.
+    expect(applyImpactOrder([detail, other, proof], ordered)).toEqual([proof, other, detail]);
+    const unavailable = [{ ...library[0], impactOrder: ["missing"] }, library[1]];
+    expect(rankByImpact(picks, [], unavailable)).toEqual([detail, other]);
+    const direct = { ...proof, impact: "direct" };
+    const secondary = { ...result, impact: "supporting" };
+    expect(rankByImpact([secondary, direct, ...picks], [], library)).toEqual([
+      detail,
+      proof,
+      other,
+      result,
+    ]);
+    expect(rankByImpact([secondary, direct], [], library)).toEqual([proof, result]);
+  });
+
   it("uses the approved summary with its proof, fits one page, and says why", async () => {
     const tmp = await mkFixture();
+    const projects = path.join(tmp, "content", "projects.yml");
+    const library = Bun.YAML.parse(await readFile(projects, "utf8")) as {
+      projects: { id: string; impact_order?: string[] }[];
+    };
+    library.projects.find((p) => p.id === "telemetry")!.impact_order = [
+      "api-relay",
+      "arch",
+      "outbox",
+    ];
+    await writeFile(projects, Bun.YAML.stringify(library));
     await writeFile(
       path.join(tmp, "content", "summaries.yml"),
       `summaries:
@@ -107,18 +151,17 @@ describe("capture end to end", () => {
         { project: "telemetry", id: "nope" },
         { project: "nope", id: "arch" },
         { project: "hci", id: "prototypes", question: "Excluded question?" },
-        // A less important detail came first. The model's chosen introduction
-        // and the direct evidence must precede it on both the PDF and the guide.
+        // The model reverses the configured priorities and picks the wrong opener.
         {
           project: "telemetry",
           id: "outbox",
-          impact: "supporting",
+          impact: "overview",
           question: "When can an alert repeat?",
         },
         {
           project: "telemetry",
           id: "arch",
-          impact: "direct",
+          impact: "supporting",
           quote: "backend engineer",
           question: "How do retries work?",
           drill: "Trace a retry.",
@@ -126,7 +169,7 @@ describe("capture end to end", () => {
         {
           project: "telemetry",
           id: "api-relay",
-          impact: "overview",
+          impact: "direct",
           quote: "Five days in a castle",
         },
         ...telemetry.map((id) => ({ project: "telemetry", id })),
@@ -191,6 +234,9 @@ describe("capture end to end", () => {
       // A rewrite sees the same checklist and only facts relevant to the selection.
       const review = await readFile(path.join(tmp, "templates", "resume-checklist.md"), "utf8");
       expect(requests[0]).toContain(review.split("\n")[0]);
+      expect(requests[0]).toContain("[api-relay] (required opener)");
+      expect(typ).toContain('"api-relay"');
+      expect(typ).toContain('"outbox"');
       expect(typ.indexOf('"api-relay"')).toBeLessThan(typ.indexOf('"arch"'));
       expect(typ.indexOf('"arch"')).toBeLessThan(typ.indexOf('"outbox"'));
       await rewordOptions(tmp, body.folder, "telemetry:api-relay");
@@ -225,6 +271,11 @@ describe("capture end to end", () => {
       expect(guide).not.toContain("Five days in a castle");
       expect(guide.match(/^### /gm)?.length).toBe(spots.length - 1);
       expect((await saved("/prep", "applications/.")).status).toBe(400);
+      // Simulate a draft saved before the project got its impact order.
+      const fileRanked = path.join(tmp, body.folder, "ranked.json");
+      const stale = JSON.parse(await readFile(fileRanked, "utf8"));
+      [stale.bullets[0], stale.bullets[2]] = [stale.bullets[2], stale.bullets[0]];
+      await writeFile(fileRanked, JSON.stringify(stale));
       await changeResume(tmp, {
         folder: body.folder,
         part: "telemetry:arch",
@@ -232,6 +283,8 @@ describe("capture end to end", () => {
       });
       const edited = await readFile(path.join(tmp, body.folder, "resume.typ"), "utf8");
       expect(edited).not.toContain('"arch"');
+      expect(edited).toContain('"api-relay"');
+      expect(edited.indexOf('"api-relay"')).toBeLessThan(edited.indexOf('"outbox"'));
       expect(edited.indexOf('"outbox"')).toBeLessThan(edited.indexOf('"head-of-line"'));
       expect(edited).toContain('"normalize"');
       // A per-application omission survives even a summary with its own skills.

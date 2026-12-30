@@ -121,7 +121,7 @@ Reply with JSON only: {"summary": string, "summary_quote": string, "bullets": [{
 
 summary: the id of the one in SUMMARIES that fits this posting best. The bullets that prove it are put on the page for you.
 bullets: up to 15 project/id pairs from the LIBRARY, ranked by hiring value for this posting. Include the chosen summary's supporting bullets. Introduce the best matching project first. You can interleave projects to prioritize individual bullets when space is scarce.
-impact: give each project exactly one "overview" explaining the task and useful result to a stranger. Mark evidence that directly addresses a top responsibility "direct". Mark secondary details "supporting". Within each group, put the result most likely to earn an interview first. Prefer distinct, demonstrated outcomes and relevant engineering guarantees. Omit repeated or weak details. Read just the opening bullets against the posting before returning your choices.
+impact: choose one "overview" per project. Lead with the strongest result for this employer that a stranger can understand alongside the project title. Use the required opener when marked, including its quote, question and drill. Mark other evidence for top responsibilities "direct" and secondary details "supporting". Within each group put the strongest outcome first. Prefer distinct, demonstrated outcomes and relevant engineering guarantees. Omit repeated or weak details. Read just the opening bullets against the posting before returning your choices.
 question: one concrete interview question under 35 words about that bullet, relevant to this role. Ask about a mechanism, test, failure mode or trade-off. Do not assume personal authorship or invent experience. End with a question mark.
 drill: one short practice exercise for answering that question aloud. Use only the bullet's facts. For example, trace one input or describe how to check a result. Never include commands, links or personal information.
 quote and summary_quote: the posting's own words that this answers, copied exactly, one phrase or sentence of at most 25 words. The applicant sees it as the reason for the choice. Use "" when nothing in the posting asks for it.
@@ -151,7 +151,15 @@ export function libraryText(library: LibraryProject[]): string {
     .map((p) => {
       const about = [p.stack, p.context].filter(Boolean).join(" | ");
       const bullets = p.bullets
-        .map((b) => `  [${b.id}] ${p.overview === b.id ? "(overview) " : ""}${b.text}`)
+        .map((b) => {
+          const label =
+            p.impactOrder?.[0] === b.id
+              ? "(required opener) "
+              : p.overview === b.id
+                ? "(overview) "
+                : "";
+          return `  [${b.id}] ${label}${b.text}`;
+        })
         .join("\n");
       return `${p.id}: ${p.name}${about ? ` | ${about}` : ""}\n${bullets}`;
     })
@@ -175,6 +183,25 @@ export function knownBullets(value: unknown, library: LibraryProject[]): BulletR
 
 const key = (b: BulletRef) => b.project + ":" + b.id;
 
+/** Reorder only the selected bullets in each project's existing slots.
+ * This keeps project fit and interleaved page priorities intact, including
+ * when a saved edit swaps out the original opening bullet. */
+export function applyImpactOrder(ranked: BulletRef[], library: LibraryProject[]): BulletRef[] {
+  const result = [...ranked];
+  for (const { id, impactOrder } of library) {
+    if (!impactOrder?.length) continue;
+    const slots = ranked.flatMap((b, i) => (b.project === id ? [i] : []));
+    if (slots.length < 2) continue;
+    const priority = new Map(impactOrder.map((bullet, i) => [bullet, i]));
+    const position = (b: BulletRef) => priority.get(b.id) ?? impactOrder.length;
+    const ordered = slots.map((i) => ranked[i]).sort((a, b) => position(a) - position(b));
+    slots.forEach((slot, i) => {
+      result[slot] = ordered[i];
+    });
+  }
+  return result;
+}
+
 /** Keep the posting's project order. Introduce each project at its first
  * mention, then give direct evidence space before secondary details. */
 export function rankByImpact(
@@ -193,11 +220,18 @@ export function rankByImpact(
   for (const b of chosen) {
     if (impact.get(key(b)) === "overview" && !openers.has(b.project)) openers.set(b.project, b);
   }
-  // Only an eligible, approved overview may be added to a partial response.
+  // An approved impact order wins over the model's choice of overview.
+  // Only the first ID can be added, and only from the eligible library.
   for (const p of library) {
-    if (!openers.has(p.id) && p.overview && p.bullets.some((b) => b.id === p.overview)) {
+    const first = p.impactOrder?.[0];
+    if (first && p.bullets.some((b) => b.id === first)) {
+      openers.set(p.id, { project: p.id, id: first });
+    } else if (!openers.has(p.id) && p.overview && p.bullets.some((b) => b.id === p.overview)) {
       openers.set(p.id, { project: p.id, id: p.overview });
     }
+  }
+  for (const b of chosen) {
+    if (!openers.has(b.project) && impact.get(key(b)) === "direct") openers.set(b.project, b);
   }
   const primary: BulletRef[] = [];
   const supporting: BulletRef[] = [];
@@ -212,7 +246,7 @@ export function rankByImpact(
     if (b.id === opener?.id) continue;
     (impact.get(key(b)) === "supporting" ? supporting : primary).push(b);
   }
-  return [...primary, ...supporting];
+  return applyImpactOrder([...primary, ...supporting], library);
 }
 
 /** If a summary requires a detail, keep its introduction through both fitting passes. */

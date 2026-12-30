@@ -61,9 +61,10 @@ When asked to tailor an application:
      comes first.
    - `projects:` — defaults to the track's list in `content/defaults.yml`.
      Write an explicit list in `resume.typ` to reorder so the project answering
-     the posting's hardest requirement is first. Within each project start
-     with what it does for someone. Order the remaining `bullets:` by impact
-     for this posting, strongest evidence first. Drop secondary details first.
+     the posting's hardest requirement is first. Within each project lead
+     with the strongest result a stranger can understand from the title
+     and first bullet. Follow `impact_order` in `content/projects.yml` where
+     set. Order other evidence by impact for this job. Cut secondary details first.
    - Write `.NET` without a version. Name the version only when the posting does,
      and use the one the project runs on.
 4. Run `ja build <dir>`. It fails if the PDF is more than one page.
