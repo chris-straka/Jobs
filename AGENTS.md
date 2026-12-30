@@ -60,8 +60,10 @@ When asked to tailor an application:
    - `skills:` — override with the same skills reordered so the posting's stack
      comes first.
    - `projects:` — defaults to the track's list in `content/defaults.yml`.
-     Write an explicit list in `resume.typ` to reorder so the project answering
-     the posting's hardest requirement is first. Start each project with its
+     First compare eligible projects against the posting's main responsibilities
+     and required skills. List the most relevant project first in `resume.typ`.
+     When changing a tracker draft, keep its private `ranked.json` projectOrder
+     in sync with that choice. Start each project with its
      eligible `overview` from `content/projects.yml`. This bullet explains what
      the project does and who uses it or what it produces. Rank the remaining
      bullets by impact for this employer. Ignore library order and prior

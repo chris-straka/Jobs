@@ -8,7 +8,13 @@ import { setProjectExcluded, writePrep } from "@jat/core";
 import { changeResume, rewordOptions } from "./edit.js";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
-import { fillPage, rankByImpact, requiredBullets } from "./tailor.js";
+import {
+  fillPage,
+  fittingOrder,
+  rankByImpact,
+  requiredBullets,
+  projectOrderFor,
+} from "./tailor.js";
 
 const REAL_ROOT = repoRoot();
 const JD =
@@ -94,6 +100,12 @@ describe("capture end to end", () => {
     ];
     const ranked = rankByImpact(picks, [proof], library);
     expect(ranked).toEqual([c, b, a, d, proof]);
+    // Project order is independent of the first bullet, library order and bullet ranks.
+    const order = projectOrderFor(["missing", "b", "b", 1], ranked);
+    expect(order).toEqual(["b", "a"]);
+    const byFit = rankByImpact(picks, [proof], library, order);
+    expect(byFit).toEqual([b, d, proof, c, a]);
+    expect(fillPage(fittingOrder(byFit, new Set()), {}, 13)).toEqual([b, d, c]);
     expect(requiredBullets(ranked, [proof])).toEqual(new Set(["b:proof", "b:data"]));
     expect(fillPage(ranked, {}, 10)).toEqual([c, b]);
     const intro = { project: "a", id: "intro" };
@@ -143,7 +155,12 @@ describe("capture end to end", () => {
     // A stale setting in a private library cannot override a posting.
     const projects = path.join(tmp, "content", "projects.yml");
     const library = Bun.YAML.parse(await readFile(projects, "utf8")) as {
-      projects: { id: string; overview?: string; impact_order?: string[] }[];
+      projects: {
+        id: string;
+        overview?: string;
+        impact_order?: string[];
+        bullets: { id: string }[];
+      }[];
     };
     const project = library.projects.find((p) => p.id === "telemetry")!;
     project.overview = "arch";
@@ -154,12 +171,14 @@ describe("capture end to end", () => {
       `summaries:
   - { id: other, track: swe, text: "Not this one.", display_skills: ["SQL"] }
   - { id: data, track: swe, text: "Engineer who proves it in {skills}.", skills: [SQL], backed_by: ["dbmodel:normalize"] }
+  - { id: field, track: swe, text: "Monitoring systems.", backed_by: ["telemetry:outbox"] }
   - { id: excluded, track: swe, text: "Should never appear.", backed_by: ["hci:prototypes"] }
 `,
     );
     setProjectExcluded(tmp, "hci", true);
     const telemetry = ["arch", "api-relay", "ai-pipeline", "ci", "terraform", "observability"];
     const canned = {
+      projectOrder: ["nope", "hci", "telemetry", "telemetry", "dbmodel"],
       summary: "data",
       bullets: [
         { project: "telemetry", id: "nope" },
@@ -207,8 +226,10 @@ describe("capture end to end", () => {
         requests.push(String((init as RequestInit).body));
         const request = requests.at(-1)!;
         const reply = structuredClone(canned);
-        if (request.includes("Recover unsent alerts")) {
+        if (request.includes("Reconcile database records")) {
+          reply.projectOrder = ["dbmodel", "telemetry"];
           reply.bullets[3].rank = 1;
+          reply.bullets[4].rank = 0;
           reply.bullets[5].rank = 3;
         } else if (request.includes("Return every supplied bullet once")) {
           reply.bullets.push({ project: "telemetry", id: "head-of-line", rank: 1, quote: "" });
@@ -255,6 +276,9 @@ describe("capture end to end", () => {
       // Summary proof has a place on the page, without displacing the best match.
       expect(typ).toContain('"normalize"');
       expect(typ.indexOf('"telemetry"')).toBeLessThan(typ.indexOf('"dbmodel"'));
+      const savedOrder = async (folder: string) =>
+        JSON.parse(await readFile(path.join(tmp, folder, "ranked.json"), "utf8")).projectOrder;
+      expect(await savedOrder(body.folder)).toEqual(["telemetry", "dbmodel"]);
       expect(typ).not.toContain('"hci"');
       expect(typ).toContain('"arch"');
       expect(typ).not.toContain('"tracing"');
@@ -262,6 +286,7 @@ describe("capture end to end", () => {
       const review = await readFile(path.join(tmp, "templates", "resume-checklist.md"), "utf8");
       expect(requests[0]).toContain(review.split("\n")[0]);
       expect(requests[0]).toContain("Backend Engineer");
+      expect(requests[0]).toContain("projectOrder");
       expect(requests[0]).toContain("[arch] (overview)");
       expect(typ).toContain('"api-relay"');
       expect(typ).toContain('"outbox"');
@@ -308,15 +333,18 @@ describe("capture end to end", () => {
         body: JSON.stringify({
           url: "https://example.com/jobs/46",
           company: "Acme",
-          role: "Reliability Engineer",
+          role: "Data Reliability Engineer",
           track: "swe",
           region: "uk",
-          description: "Recover unsent alerts after a crash. " + JD,
+          description: "Reconcile database records and recover unsent alerts after a crash. " + JD,
         }),
       });
       expect(other.status).toBe(200);
       const { folder: second } = (await other.json()) as { folder: string };
       const secondTyp = await readFile(path.join(tmp, second, "resume.typ"), "utf8");
+      expect(await savedOrder(second)).toEqual(["dbmodel", "telemetry"]);
+      expect(secondTyp.indexOf('"dbmodel"')).toBeGreaterThan(-1);
+      expect(secondTyp.indexOf('"dbmodel"')).toBeLessThan(secondTyp.indexOf('"telemetry"'));
       expect(secondTyp).toContain('"arch", "outbox", "api-relay"');
       const secondGuide = await readFile(path.join(tmp, second, "interview-prep.md"), "utf8");
       expect(secondGuide).toContain("When can an alert repeat?");
@@ -340,8 +368,10 @@ describe("capture end to end", () => {
       expect(edited).not.toContain('"api-relay"');
       expect(requests.length).toBe(count + 1);
       expect(requests.at(-1)).toContain("Backend engineer.");
-      expect(requests.at(-1)).not.toContain("Recover unsent alerts");
+      expect(requests.at(-1)).not.toContain("Reconcile database records");
       expect(edited).toContain('"arch", "head-of-line", "outbox"');
+      expect(await savedOrder(body.folder)).toEqual(["telemetry", "dbmodel"]);
+      expect(edited.indexOf('"telemetry"')).toBeLessThan(edited.indexOf('"dbmodel"'));
       expect(edited).toContain('"normalize"');
       // A per-application omission survives even a summary with its own skills.
       const file = path.join(tmp, body.folder, "resume.typ");
@@ -353,6 +383,51 @@ describe("capture end to end", () => {
       expect(swapped).toContain('"arch", "head-of-line", "outbox"');
       expect(requests.length).toBe(count + 1);
       expect(await readFile(path.join(tmp, second, "resume.typ"), "utf8")).toBe(secondTyp);
+      // A legacy draft has only a bullet queue. Preserve its printed project order on edit.
+      const oldFile = path.join(tmp, second, "ranked.json");
+      const legacy = JSON.parse(await readFile(oldFile, "utf8"));
+      delete legacy.projectOrder;
+      legacy.bullets.sort(
+        (a: { project: string }, b: { project: string }) =>
+          Number(a.project === "dbmodel") - Number(b.project === "dbmodel"),
+      );
+      await writeFile(oldFile, JSON.stringify(legacy));
+      await changeResume(tmp, { folder: second, part: "summary", to: "other" });
+      const legacyTyp = await readFile(path.join(tmp, second, "resume.typ"), "utf8");
+      expect(legacyTyp.indexOf('"dbmodel"')).toBeLessThan(legacyTyp.indexOf('"telemetry"'));
+      expect(await savedOrder(second)).toEqual(["dbmodel", "telemetry"]);
+      // Introducing a legacy runner-up through summary proof needs a project
+      // comparison and its saved opening, even without a configured overview.
+      delete project.overview;
+      await writeFile(projects, Bun.YAML.stringify(library));
+      await writeFile(oldFile, JSON.stringify(legacy));
+      const secondFile = path.join(tmp, second, "resume.typ");
+      await writeFile(secondFile, legacyTyp.replace(/^    \(id: "telemetry".*\n/m, ""));
+      const beforeAdd = requests.length;
+      await changeResume(tmp, { folder: second, part: "summary", to: "field" });
+      expect(requests.length).toBe(beforeAdd + 1);
+      expect(requests.at(-1)).toContain("All supplied projects are selected");
+      expect(await readFile(secondFile, "utf8")).toContain('"arch", "outbox"');
+      await expect(
+        changeResume(tmp, { folder: second, part: "telemetry:arch", to: "telemetry:api-relay" }),
+      ).rejects.toThrow("introduces the project");
+      // Without even a saved opening, the editor must choose one from approved
+      // alternatives, without printing the rest of the returned suggestions.
+      project.bullets = project.bullets.filter((b) =>
+        ["arch", "outbox", "api-relay"].includes(b.id),
+      );
+      await writeFile(projects, Bun.YAML.stringify(library));
+      await writeFile(
+        oldFile,
+        JSON.stringify({ bullets: [{ project: "dbmodel", id: "normalize" }] }),
+      );
+      await writeFile(secondFile, legacyTyp.replace(/^    \(id: "telemetry".*\n/m, ""));
+      await changeResume(tmp, { folder: second, part: "summary", to: "field" });
+      expect(requests.at(-1)).toContain("Return every supplied bullet once");
+      const introduced = await readFile(secondFile, "utf8");
+      expect(introduced).toContain('"arch", "outbox"');
+      expect(introduced).not.toContain('"api-relay"');
+      await cp(path.join(REAL_ROOT, "content", "projects.yml"), projects);
       expect((await saved("/edit")).status).toBe(200);
       const personal = path.join(tmp, body.folder, "interview-prep.md");
       await writeFile(personal, "My own notes");

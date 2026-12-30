@@ -32,8 +32,9 @@ Two parts, one thin and one doing the work:
   that.
 - `packages/server/` — local Bun server (default `http://127.0.0.1:8765`).
   Validates the capture, scaffolds via `@jat/core` (the same code `ja`
-  runs), and tailors the resume: the model picks one approved summary and ranks
-  bullets, then code fills one page from the top of that list
+  runs), and tailors the resume. The model ranks projects for the posting,
+  chooses an approved summary and ranks the bullets within each project.
+  The server uses both rankings to fit one page
   (`src/tailor.ts`).
 - `packages/shared/` — Zod schemas and URL helpers,
   imported by everyone.
@@ -55,8 +56,13 @@ has questions, evidence from the page, short practice exercises and any
 matching quotes from the posting. **Back to résumé** returns to the same
 preview. Missing quotes mean the tracker has no verified excerpt to show.
 
-When you choose **Save**, the model reads the role and posting and selects
-approved bullets. Each project opens with a plain explanation of what it
+When you choose **Save**, the model compares the eligible projects against the
+posting's main responsibilities and required skills. It returns an ordered list
+of project IDs, strongest match first. A long list of bullets or a project
+required by the summary cannot by itself move a project up the page.
+
+The model then ranks approved bullets within each selected project.
+Each project opens with a plain explanation of what it
 does and who uses it or what it produces. Set `overview` in the project's
 entry in `content/projects.yml` to the ID of that bullet. The server includes
 it even if the model leaves it out. Without an eligible overview, the model
@@ -66,16 +72,20 @@ The model assigns rank 0 to the introduction. The remaining bullets compete
 on impact for the posting, starting at 1. A monitoring project might follow
 its introduction with outage recovery for an operations role and diagnosis
 validation for an AI role. Ties keep the model's shortlist order. Unranked
-details come last. The server orders each project before fitting the page,
-reserving space for summary evidence and the introductions it needs.
+details come last. The server reserves space for summary evidence and its
+introductions, then fits each project's opening and strongest result in
+relevance order before using spare space for additional details.
 
-The resulting order stays in the application's private `ranked.json`.
+The application's private `ranked.json` stores `projectOrder` separately from
+the ranked bullets. Older drafts use their printed project order.
 Reopening, rebuilding and marking applied preserve the printed order.
 Rewording also keeps that order. You can reword a project's introduction
 and swap its supporting bullets. Swaps use this posting's saved ranks.
 When a swap or summary adds an unranked option, the editor asks the model
 to compare just the affected projects' candidates against the saved posting.
-If that request is unavailable, new options follow the previously ranked ones.
+If the model omits a project from its ranking or an edit introduces a new
+project, the server requests a project comparison using the same posting.
+If a comparison is unavailable, unranked options follow the ranked ones.
 
 The private guide follows the printed order after fitting or editing. The
 model suggests questions and exercises in the same request. Local practice
