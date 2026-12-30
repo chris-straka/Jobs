@@ -48,9 +48,9 @@ you edit.
   here and it's fixed in every future resume.
 - `content/defaults.yml` — the projects each track starts with. Edit this when
   your *default* pitch changes, not for one posting.
-- `templates/lib.typ` — the renderer. For a public project, set `repo` to
-  its repository name. The personal PDF prints the clickable GitHub address
-  under the project title. The shared copy omits both profile and repository URLs.
+- `templates/lib.typ` — the renderer. The personal PDF prints the clickable
+  GitHub profile from `content/profile.yml` once in the contact line.
+  Keep project headings free of links. The shared copy omits the header.
 - `applications/` — the archive. `job.md` is the posting verbatim, `chris-straka-resume.pdf`
   is exactly what you sent. Each successful application build writes a private
   `interview-prep.md` beside it. Keep your own notes in `notes.md`.

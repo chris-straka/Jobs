@@ -51,9 +51,7 @@
 
 #let marked(part, body) = [#mark(part, "start")#body#mark(part, "end")]
 
-// GitHub links are optional: `github` in profile.yml, `repo` on a project.
-// A project whose `context` is written as content brings its own link.
-// The shared copy carries no name, and these addresses have it in them.
+// Print the GitHub profile once in the contact line. Shared copies omit it.
 #let github = if shared { none } else { db-profile.at("github", default: none) }
 
 // Keep links legible on paper as well as clickable in the PDF.
@@ -181,7 +179,6 @@
       let words = if tr != none { tr.projects.at(sel.id) } else { p }
       let title = sel.at("label", default: words.name)
       let ctx = sel.at("context", default: words.at("context", default: none))
-      let repo = if github != none and type(ctx) != content { p.at("repo", default: none) }
       let stack = sel.at("stack", default: none) // pass "" to hide, string to override
 
       if i > 0 { v(project-gap, weak: true) }
@@ -192,10 +189,6 @@
         #if stack == none and p.stack != "" [ #text(size: small)[| #p.stack] ]
         #if stack != none and stack != "" [ #text(size: small)[| #stack] ]
         #if ctx != none and ctx != "" [ #text(size: small)[| #ctx] ]
-        #if repo != none {
-          linebreak()
-          text(size: calc.max(10pt, font-size - 1pt), address(github + "/" + repo))
-        }
         #mark(sel.id, "end")
       ]
 
