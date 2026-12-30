@@ -18,8 +18,9 @@ Two parts, one thin and one doing the work:
   it). On likely postings it shows a bar at the bottom of the page with Save and
   "Not a job" (see Not job postings), and it watches apply-button clicks to
   offer one-click "Mark applied". Save opens the form on the page itself; the
-  toolbar button opens the same form (`popup.html`), and is the fallback on pages
-  that refuse to show it. The form (role, company, country) fills itself
+  toolbar button opens the same form (`popup.html`). If a page blocks the
+  embedded form, Open tries a centered extension window before falling back
+  to the toolbar. The form (role, company, country) fills itself
   in: simple rules at once, then the model corrects them a second or two later
   (`POST /api/read`). It shows a box for the posting text only when the page had
   none to read. It validates with Zod and POSTs to the local server. When the

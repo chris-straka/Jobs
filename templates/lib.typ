@@ -56,9 +56,8 @@
 // The shared copy carries no name, and these addresses have it in them.
 #let github = if shared { none } else { db-profile.at("github", default: none) }
 
-#let linked(title, repo) = if github == none or repo == none { title } else {
-  link("https://" + github + "/" + repo, underline(stroke: 0.4pt, offset: 2pt, title))
-}
+// Keep links legible on paper as well as clickable in the PDF.
+#let address(url) = link("https://" + url, text(fill: rgb("#183f60"), url))
 
 // ---- main renderer --------------------------------------------------------
 //
@@ -125,7 +124,7 @@
         db-profile.locations.at(region, default: db-profile.locations.us)
       }
       | #link("mailto:" + db-profile.email)[#db-profile.email]
-      #if github != none [| #link("https://" + github)[#github]]
+      #if github != none [| #address(github)]
       | #db-profile.phone
     ]
     let auth = if tr != none { tr.at("work_auth", default: none) } else {
@@ -182,16 +181,21 @@
       let words = if tr != none { tr.projects.at(sel.id) } else { p }
       let title = sel.at("label", default: words.name)
       let ctx = sel.at("context", default: words.at("context", default: none))
+      let repo = if github != none and type(ctx) != content { p.at("repo", default: none) }
       let stack = sel.at("stack", default: none) // pass "" to hide, string to override
 
       if i > 0 { v(project-gap, weak: true) }
 
       block(width: 100%, below: 5.5pt)[
         #mark(sel.id, "start")
-        #text(weight: "bold")[#linked(title, if type(ctx) == content { none } else { p.at("repo", default: none) })]
+        #text(weight: "bold")[#title]
         #if stack == none and p.stack != "" [ #text(size: small)[| #p.stack] ]
         #if stack != none and stack != "" [ #text(size: small)[| #stack] ]
         #if ctx != none and ctx != "" [ #text(size: small)[| #ctx] ]
+        #if repo != none {
+          linebreak()
+          text(size: calc.max(10pt, font-size - 1pt), address(github + "/" + repo))
+        }
         #mark(sel.id, "end")
       ]
 

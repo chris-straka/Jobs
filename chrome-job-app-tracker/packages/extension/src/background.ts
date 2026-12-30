@@ -7,7 +7,7 @@ import {
 } from "@jat/shared";
 import { DEFAULT_SERVER, addToList, removeFromList, serverBase, syncList } from "./lists.js";
 import { boardJobUrl } from "@jat/shared/urls";
-import { FORM_KEY } from "./form-frame.js";
+import { FORM_KEY, windowSlot } from "./form-frame.js";
 
 const NATIVE_HOST = "com.jobs.jat";
 /** A cold start takes about 0.3 s; past this the host or server is broken. */
@@ -206,13 +206,38 @@ async function pillState(url: string): Promise<PillState> {
   }
 }
 
-/** Best effort: opening the popup requires user activation, which does not always survive the hop from content script to worker. */
-async function openPopup(): Promise<OpenResult> {
+/** Pages that refuse the frame still get a full page centered over the posting. */
+async function openPopup(
+  tab: chrome.tabs.Tab | undefined,
+  url: string,
+  posting: unknown,
+): Promise<OpenResult> {
   try {
-    await chrome.action.openPopup();
-    return { ok: true, via: "popup" };
+    if (!tab || !url) return { ok: false };
+    const parent = await chrome.windows.get(tab.windowId);
+    const w = parent.width ?? 1100,
+      h = parent.height ?? 960;
+    const height = Math.min(1100, h - 40);
+    const width = Math.min(w - 32, Math.max(490, Math.round(((height - 40) * 8.5) / 11)));
+    const key = crypto.randomUUID();
+    await stashPendingPosting(url, posting, windowSlot(key));
+    await chrome.windows.create({
+      type: "popup",
+      focused: true,
+      url: chrome.runtime.getURL(`popup.html?window=${key}`),
+      width,
+      height,
+      left: Math.round((parent.left ?? 0) + (w - width) / 2),
+      top: Math.round((parent.top ?? 0) + (h - height) / 2),
+    });
+    return { ok: true, via: "window" };
   } catch {
-    return { ok: false };
+    try {
+      await chrome.action.openPopup();
+      return { ok: true, via: "popup" };
+    } catch {
+      return { ok: false };
+    }
   }
 }
 
@@ -238,7 +263,11 @@ async function openDashboard(): Promise<{ ok: boolean }> {
  * open: the popup cannot always read the tab itself (programmatic
  * openPopup grants no activeTab), so this handoff is what prefills it.
  */
-async function stashPendingPosting(url: string, posting: unknown): Promise<void> {
+async function stashPendingPosting(
+  url: string,
+  posting: unknown,
+  slot: string = PENDING_POSTING_KEY,
+): Promise<void> {
   const p = (posting ?? {}) as {
     title?: unknown;
     description?: unknown;
@@ -263,7 +292,7 @@ async function stashPendingPosting(url: string, posting: unknown): Promise<void>
   });
   if (!parsed.success) return;
   try {
-    await chrome.storage.session.set({ [PENDING_POSTING_KEY]: parsed.data });
+    await chrome.storage.session.set({ [slot]: parsed.data });
   } catch {
     // Session storage unavailable — the popup falls back to reading the tab.
   }
@@ -347,9 +376,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     void openPosting(String(msg.url ?? ""), msg.posting).then(sendResponse);
     return true;
   }
-  // The page refused to show the form: Chrome's own popup always works.
+  // The page refused the frame. Give the window its own copy of this posting.
   if (msg?.type === "JAT_OPEN_POPUP") {
-    void openPopup().then(sendResponse);
+    void openPopup(sender.tab, String(msg.url ?? ""), msg.posting).then(sendResponse);
     return true;
   }
   if (msg?.type === "JAT_FP_REPORT") {

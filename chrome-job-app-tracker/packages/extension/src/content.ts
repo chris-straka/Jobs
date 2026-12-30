@@ -431,7 +431,6 @@ function openForm(key: string): void {
   const frame = document.createElement("iframe");
   frame.title = "Save this job";
   frame.allow = "clipboard-write";
-  frame.src = `${chrome.runtime.getURL("popup.html")}?key=${key}`;
 
   const close = (): void => {
     window.clearTimeout(timer);
@@ -457,11 +456,14 @@ function openForm(key: string): void {
   };
   const timer = window.setTimeout(() => {
     close();
-    void chrome.runtime.sendMessage({ type: "JAT_OPEN_POPUP" }).catch(() => {});
+    void chrome.runtime
+      .sendMessage({ type: "JAT_OPEN_POPUP", url: location.href, posting: currentPosting() })
+      .catch(() => {});
   }, FORM_WAIT_MS);
   window.addEventListener("message", onMessage);
-  root.append(frame);
   document.body.append(host);
+  frame.src = `${chrome.runtime.getURL("popup.html")}?key=${key}`;
+  root.append(frame);
 }
 
 type PillMode = "untracked" | "draft" | "applied";

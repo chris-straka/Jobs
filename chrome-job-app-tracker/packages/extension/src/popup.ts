@@ -14,7 +14,7 @@ import {
   StatusResponse,
 } from "@jat/shared";
 import { guessCompany } from "@jat/shared";
-import { FORM_KEY, type FormMessage } from "./form-frame.js";
+import { FORM_KEY, windowSlot, type FormMessage } from "./form-frame.js";
 import { detectTrack, guessRegion, isOwnSite, respellCompany, samePostingText } from "./extract.js";
 import {
   LINKEDIN_CLEAN_GROUPS,
@@ -114,6 +114,7 @@ function detectChoices(): void {
 
 /** Framed in the posting's page, rather than Chrome's own popup window. */
 const framed = window.parent !== window;
+const windowKey = !framed ? new URLSearchParams(location.search).get("window") : null;
 
 /** The way out sits beside the view's other buttons, and says what it does. */
 function placeClose(row: "save-row" | "result-actions" | "empty-state"): void {
@@ -121,7 +122,7 @@ function placeClose(row: "save-row" | "result-actions" | "empty-state"): void {
   const label = row === "save-row" ? "Cancel" : "Close";
   close.querySelector("span")!.textContent = label;
   close.title = row === "empty-state" ? "" : label;
-  close.hidden = !framed;
+  close.hidden = !framed && !windowKey;
   el(row).append(close);
 }
 
@@ -427,9 +428,10 @@ async function prefill(): Promise<void> {
   // openPopup grants no activeTab), so the stash wins whenever the tab is
   // hidden or agrees with it; a visible, different tab means stale stash.
   let stash: PendingPosting | null = null;
+  const slot = windowKey ? windowSlot(windowKey) : PENDING_POSTING_KEY;
   try {
-    const s = await chrome.storage.session.get([PENDING_POSTING_KEY]);
-    const parsed = PendingPosting.safeParse(s[PENDING_POSTING_KEY]);
+    const s = await chrome.storage.session.get([slot]);
+    const parsed = PendingPosting.safeParse(s[slot]);
     if (parsed.success && Date.now() - parsed.data.at < PENDING_POSTING_TTL_MS) {
       stash = parsed.data;
     }
@@ -439,10 +441,16 @@ async function prefill(): Promise<void> {
 
   let tabUrl = "";
   let tabId: number | undefined;
+  if (windowKey && !stash) {
+    document.body.textContent = "This preview has expired. Open it again from the posting.";
+    return;
+  }
   try {
-    const tab = await currentTab();
-    tabUrl = tab.url ?? "";
-    tabId = tab.id;
+    if (!windowKey) {
+      const tab = await currentTab();
+      tabUrl = tab.url ?? "";
+      tabId = tab.id;
+    }
   } catch {
     // no tab access (e.g. chrome://) — stash or manual paste mode
   }
@@ -462,7 +470,7 @@ async function prefill(): Promise<void> {
     country = stash.country ?? "";
     icon = stash.icon ?? "";
     try {
-      await chrome.storage.session.remove([PENDING_POSTING_KEY]);
+      await chrome.storage.session.remove([slot]);
     } catch {
       // stays until TTL expiry — harmless, the URL check guards reuse
     }
@@ -1216,11 +1224,13 @@ async function keyFits(): Promise<boolean> {
 
 function initFrame(): void {
   document.documentElement.classList.add("framed");
-  el("close").addEventListener("click", () => tellPage({ jat: "close" }));
+  if (windowKey) document.documentElement.classList.add("standalone");
+  const dismiss = () => (windowKey ? window.close() : tellPage({ jat: "close" }));
+  el("close").addEventListener("click", dismiss);
   document.addEventListener("keydown", (ev) => {
     // Mid-save, Escape would hide a run that can't be seen again.
     if (ev.key !== "Escape" || saving || (el("prep") as HTMLDialogElement).open) return;
-    if (el("editor").hidden) tellPage({ jat: "close" });
+    if (el("editor").hidden) dismiss();
     else closeEditor();
   });
 }
@@ -1250,7 +1260,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function init(): void {
-  if (framed) initFrame();
+  if (framed || windowKey) initFrame();
   let pasteTimer: number | undefined;
   el("description").addEventListener("input", () => {
     modelRead = false;

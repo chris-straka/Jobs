@@ -75,6 +75,17 @@
         flex: none;
         padding: 20px;
       }
+      .standalone:not(.wide) body {
+        justify-content: center;
+      }
+      .standalone:not(.wide) main {
+        margin: auto;
+        width: min(100%, 500px);
+      }
+      .standalone.wide #page {
+        max-width: calc(100vh * 8.5 / 11);
+        margin: 0 auto;
+      }
       .framed:has(#health.online) :is(footer, #host-hint, #copy-row) {
         display: none;
       }
