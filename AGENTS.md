@@ -73,6 +73,12 @@ When asked to tailor an application:
 4. Run `ja build <dir>`. It fails if the PDF is more than one page.
 5. Report which bullets you swapped in and why.
 
+## Writing a cover letter
+
+Use the [cover letter checklist](templates/cover-letter-checklist.md).
+Check the actual posting and the facts behind each example. Keep application
+materials and drafts private.
+
 ## Writing resume wording
 
 Read [the hiring manager's checklist](templates/resume-checklist.md) before

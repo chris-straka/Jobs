@@ -17,6 +17,8 @@ chrome-job-app-tracker/packages/cli/install.sh   # compiles ja to ~/.local/bin
 Use the [hiring manager's checklist](templates/resume-checklist.md) when
 choosing projects and editing bullets. The tracker reads it for both initial
 drafts and rewrites. Keep personal preferences in `content/tailoring.md`.
+For a letter, use the [cover letter checklist](templates/cover-letter-checklist.md)
+alongside the employer's application instructions.
 
 ```bash
 # 1. paste the job URL; it prompts for the rest, then for the description

@@ -15,7 +15,13 @@ import {
 } from "@jat/core";
 import type { BulletRef, LibraryProject } from "@jat/shared";
 import { buildResumeTyp, type DraftKnobs, TIGHT_KNOBS } from "./draft.js";
-import { distinctFirst, draftCandidates, EVIDENCE_PROMPT, selectEvidence } from "./evidence.js";
+import {
+  distinctEvidence,
+  reviewOverlap,
+  draftCandidates,
+  EVIDENCE_PROMPT,
+  selectEvidence,
+} from "./evidence.js";
 import {
   EMPLOYER_GUIDANCE,
   employerMatch,
@@ -48,6 +54,8 @@ export interface Ranked {
   asked: string[];
   /** Original employer comparison, kept private even if a later edit changes the page. */
   draftSelection?: ProjectMatch;
+  /** Restore on a summary change. Deliberate "skills: none" has no saved list. */
+  hiddenSkills?: string[];
   /** Most relevant project first. Older applications only saved bullets. */
   projectOrder?: string[];
   /** Opening followed by strongest evidence for each project. */
@@ -82,6 +90,13 @@ export interface Choice {
   /** Grouped by project, with each overview before supporting results. */
   bullets: BulletRef[];
   skills: string[] | null;
+}
+
+/** Omit a labelled list only when the summary names every skill in it. */
+export function skillsForSummary(summary: string | undefined, listed: string[]): string[] | null {
+  if (!summary || !listed.length) return listed;
+  const mentioned = quoteVerifier(summary);
+  return listed.every((item) => mentioned(item.split("|").at(-1))) ? null : listed;
 }
 
 /** Use the space freed by an omitted skills section between projects and bullets. */
@@ -128,7 +143,7 @@ projectOrder: an ordered array of project IDs, most relevant first. Include each
 
 export const IMPACT_GUIDANCE = `Read the posting as the hiring manager. Identify the two or three most important responsibilities, distinguishing them from optional tools and generic qualities.
 For EACH selected project use rank 0 for one opening bullet that tells a new reader what the project does, who uses it or what it produces. Include the marked overview if available. Otherwise choose the clearest explanation from the project's eligible bullets. A failure test, implementation detail or performance figure alone is a poor introduction.
-Rank the remaining bullets independently for this posting, starting at 1 for the strongest evidence of a central responsibility. Consider relevance and the outcome for the user. Break ties by the strength of the evidence. Ignore library order. Give each supporting bullet a distinct, consecutive rank. Compare each result against the opening and the results above it. Prefer evidence that answers a new hiring question.`;
+Rank the remaining bullets independently for this posting, starting at 1 for the strongest evidence of a central responsibility. Consider relevance and the outcome for the user. Break ties by the strength of the evidence. Ignore library order. Give each supporting bullet a distinct, consecutive rank. Compare each result against every claim in the opening and the results above it, including secondary clauses. A different mechanism alone is not a new benefit.`;
 
 const RESUME_PROMPT = `You choose what goes on a one-page resume for one job posting.
 
@@ -141,6 +156,7 @@ ${PROJECT_GUIDANCE}
 summary: the id of the one in SUMMARIES that fits this posting best. The bullets that prove it are put on the page for you.
 bullets: after ranking projects, choose up to 15 distinct project/id pairs from the LIBRARY across those projects. Include and rank the chosen summary's supporting bullets and their project overviews. Omit repeated or weak claims. Reject any line whose wording implies a personal contribution contradicted by the applicant facts. Each bullet rank applies only within its own project.
 ${IMPACT_GUIDANCE}
+Drop a result whose main benefit is already covered. Plan the whole page. Select a single telling of each incident within a project, then cover another important responsibility rather than another detail of that incident. Choose a narrowly supported guarantee with a clear limit over a sweeping promise. Rank direct evidence of the stated work ahead of plausible industry analogies.
 question: one concrete interview question under 35 words about that bullet, relevant to this role. Ask about a mechanism, test, failure mode or trade-off. Do not assume personal authorship or invent experience. End with a question mark.
 drill: one short practice exercise for answering that question aloud. Use only the bullet's facts. For example, trace one input or describe how to check a result. Never include commands, links or personal information.
 quote and summary_quote: the posting's own words that this answers, copied exactly, one phrase or sentence of at most 25 words. The applicant sees it as the reason for the choice. Use "" when nothing in the posting asks for it.
@@ -466,6 +482,8 @@ export async function tailorResume(
       console.warn("Evidence comparison unavailable. Keeping the initial shortlist.");
     }
   }
+  const proposed = selectEvidence(first.bullets, first.proof, library, reviews);
+  const overlaps = await reviewOverlap(proposed.ranked, library, cfg, opts.signal);
   // A project may have been switched off during a long model run.
   library = candidates();
   summaries = availableSummaries(root, track, library);
@@ -484,7 +502,7 @@ export async function tailorResume(
     library,
     reviews,
   );
-  const ranked = distinctFirst(compared, proof, library);
+  const ranked = distinctEvidence(compared, proof, library, overlaps);
   const questions: Record<string, string> = {};
   const drills: Record<string, string> = {};
   for (const b of Array.isArray(json.bullets) ? json.bullets : []) {
@@ -501,21 +519,24 @@ export async function tailorResume(
   const bullets = ranked.filter((b) => selected.includes(b));
   if ([...required].some((id) => !bullets.some((b) => key(b) === id)))
     throw new Error("Summary evidence does not fit on one page.");
-  const summaryWith = (on: BulletRef[]): string | undefined =>
-    summary && summaryFor(summary, asked, on, library);
-  let pick: Choice = {
-    projectOrder,
-    summary: summaryWith(bullets),
-    bullets,
-    skills: summary?.displaySkills ?? reorderSkills(skills, json.skills),
+  const listed = summary?.displaySkills;
+  const choice = (on: BulletRef[]): Choice => {
+    const wording = summary && summaryFor(summary, asked, on, library);
+    return {
+      projectOrder,
+      summary: wording,
+      bullets: on,
+      skills: listed ? skillsForSummary(wording, listed) : reorderSkills(skills, json.skills),
+    };
   };
+  let pick = choice(bullets);
   let layout = await print(pick);
 
   while (layout.pages > 1 && pick.bullets.length > 1) {
     const drop = fitting.findLast((b) => !required.has(key(b)) && pick.bullets.includes(b));
     if (!drop) break;
     const fewer = pick.bullets.filter((b) => b !== drop);
-    pick = { ...pick, bullets: fewer, summary: summaryWith(fewer) };
+    pick = choice(fewer);
     layout = await print(pick);
   }
   // What didn't make the page is offered when a bullet is swapped.
@@ -523,6 +544,7 @@ export async function tailorResume(
   const kept: Ranked = {
     asked,
     draftSelection: selection,
+    hiddenSkills: pick.skills === null ? listed : undefined,
     projectOrder,
     bullets: ranked,
     quotes: {

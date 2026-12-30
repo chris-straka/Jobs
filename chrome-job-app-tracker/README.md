@@ -85,7 +85,7 @@ it even if the model leaves it out. Without an eligible overview, the model
 chooses an introduction from the available bullets.
 
 The initial shortlist gives the introduction rank 0 and ranks supporting
-results by impact for this posting. A final request compares all
+results by impact for this posting. A second request compares all
 eligible bullets in the selected projects, including those the shortlist
 missed. It groups alternatives by the hiring question each answers. The
 server keeps the strongest result in each group and skips extra details
@@ -98,10 +98,23 @@ restrictions on writing code or tests or running experiments, the server also
 filters common direct claims from new drafts and swap options. Existing pages
 remain readable. A promoted result can supply a missing quote if the excerpt
 appears in the posting. If the comparison fails or misses a project's
-introduction, that project keeps its initial shortlist. In either case, a
-supporting bullet that repeats a three-word phrase from the opening moves
-behind other results. Short connecting words are ignored. This last check
-never demotes required proof or removes an option.
+introduction, that project keeps its initial shortlist.
+
+Before fitting, a separate request compares every pair of proposed bullets
+within each project, including the introduction and alternatives. It sees
+the wording without the earlier group labels. A repeat requires a shared
+outcome and a matching excerpt from each bullet. When the model flags
+overlap, a second request compares only the verified excerpts from those
+pairs in reverse order, without the earlier verdict. Both reviews must
+agree before this step cuts a paraphrase. A benefit mentioned at the end
+of a longer bullet can cover an entire shorter one. Shared tools or
+phrases alone are insufficient. The server reserves introductions and
+summary proof, then keeps results in impact order. Only a retained bullet
+can rule out another. Extra space cannot bring back a rejected repeat.
+The edit API still lists the eligible alternatives for printed projects,
+including repeats. The popup shows the first five options. If the comparison
+fails, the server still checks for literal repetition of a complete statement.
+
 The server reserves space for summary evidence and its introductions, then
 fits each project's opening and strongest result in relevance order before
 using spare space for additional distinct results.
@@ -137,7 +150,8 @@ asks for that a project on that resume uses, going by the project's `stack`.
 With fewer than two, the summary's own `skills` fill it. It follows the bullets
 when one is swapped, unless you worded the summary yourself.
 An optional `display_skills` list on an approved summary sets the skills
-section for that selection. To omit the section for one application, set
+section for that selection. New drafts omit the list when all its skills
+already appear in the summary. To omit the section for one application, set
 `skills: none,` in its `resume.typ` and run `ja build <folder>`. The editor
 keeps that choice when you change the summary or bullets.
 

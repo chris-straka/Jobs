@@ -6,7 +6,7 @@ import path from "node:path";
 import type { EditResponse, SavedResponse } from "@jat/shared";
 import { setProjectExcluded, writePrep } from "@jat/core";
 import { changeResume, rewordOptions } from "./edit.js";
-import { distinctFirst, draftCandidates, selectEvidence } from "./evidence.js";
+import { distinctEvidence, draftCandidates, selectEvidence } from "./evidence.js";
 import { eligibleMatch, includeMatch, quoteVerifier } from "./projects.js";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
@@ -248,13 +248,33 @@ describe("capture end to end", () => {
     ).toEqual(initial);
     const required = requiredBullets(ranked, proof);
     expect(fillPage(fittingOrder(ranked, required), {}, 8)).toEqual([ref("intro"), ...proof]);
-    // Even if the comparison treats a paraphrase as a new result, a
-    // distinct alternative gets the first available slot after the opening.
-    eligible[0].bullets[0].text = "Managers can export weekly reports from the dashboard.";
-    eligible[0].bullets[1].text = "Enabled each manager to export weekly statements.";
-    const ordered = ["intro", "repeat", "result"].map(ref);
-    expect(distinctFirst(ordered, [], eligible)).toEqual(["intro", "result", "repeat"].map(ref));
-    expect(distinctFirst(ordered, [ref("repeat")], eligible)).toEqual(ordered);
+    // A compound result can repeat the opening and a separate result.
+    // Rejecting the compound must not reject the two distinct results.
+    const [intro, repeat, , backup, result] = eligible[0].bullets;
+    intro.text = "Managers export weekly reports from the dashboard.";
+    repeat.text = "Managers download weekly statements that conceal private addresses.";
+    result.text = "Removed addresses from exports to keep them private.";
+    backup.text = "Managers can see outstanding approvals from the dashboard.";
+    const order = ["intro", "repeat", "result", "backup"].map(ref);
+    const overlap = (a: string, b: string) => ({ project: "a", a, b });
+    const first = overlap(intro.text, repeat.text);
+    const second = overlap(repeat.text, result.text);
+    expect(distinctEvidence(order, [], eligible, [first, second])).toEqual(
+      ["intro", "result", "backup"].map(ref),
+    );
+    expect(distinctEvidence(order, [], eligible, [second])).toEqual(
+      ["intro", "repeat", "backup"].map(ref),
+    );
+    expect(distinctEvidence(order, [ref("result")], eligible, [second])).toEqual(
+      ["intro", "result", "backup"].map(ref),
+    );
+    // A shared phrase alone is not evidence of repetition. A complete
+    // sentence repeated under a different ID is caught even when offline.
+    expect(distinctEvidence(order, [], eligible, [])).toEqual(order);
+    repeat.text = result.text + " Another detail.";
+    expect(distinctEvidence(order, [], eligible, [])).toEqual(
+      ["intro", "repeat", "backup"].map(ref),
+    );
   });
 
   it("uses the approved summary with its proof, fits one page, and says why", async () => {
@@ -272,6 +292,8 @@ describe("capture end to end", () => {
     const project = library.projects.find((p) => p.id === "telemetry")!;
     project.overview = "arch";
     project.bullets.push({ id: "blocked", text: "Updated a service by writing tests." });
+    const restated = "Allowed the rest of a batch to proceed despite an invalid entry.";
+    project.bullets.push({ id: "paraphrase", text: restated });
     await writeFile(
       path.join(tmp, "content", "invariants.yml"),
       'invariants: ["Never claim test authorship."]',
@@ -282,6 +304,7 @@ describe("capture end to end", () => {
       path.join(tmp, "content", "summaries.yml"),
       `summaries:
   - { id: other, track: swe, text: "Not this one.", display_skills: ["SQL"] }
+  - { id: named, track: swe, text: "Engineer familiar with SQL.", display_skills: ["Languages | SQL"] }
   - { id: data, track: swe, text: "Engineer who proves it in {skills}.", skills: [SQL], backed_by: ["dbmodel:normalize"] }
   - { id: field, track: swe, text: "Monitoring systems.", backed_by: ["telemetry:outbox"] }
   - { id: excluded, track: swe, text: "Should never appear.", backed_by: ["hci:prototypes"] }
@@ -338,7 +361,54 @@ describe("capture end to end", () => {
         requests.push(String((init as RequestInit).body));
         const request = requests.at(-1)!;
         const reply = structuredClone(canned);
-        if (request.includes("Read a job posting before seeing")) {
+        if (request.includes("Act as a second resume editor")) {
+          const { pairs } = JSON.parse(JSON.parse(request).messages[1].content) as {
+            pairs: { pair: number; first: string }[];
+          };
+          Object.assign(reply, {
+            pairs: pairs.map(({ pair, first }) => ({
+              pair,
+              first: "What still works?",
+              second: "What can the user do?",
+              redundant: first === "rest of a batch",
+            })),
+          });
+        } else if (request.includes("Compare A to B only")) {
+          const { pairs } = JSON.parse(JSON.parse(request).messages[1].content) as {
+            pairs: { pair: number; A: string; B: string }[];
+          };
+          const line = project.bullets.find((b) => b.id === "head-of-line")!.text;
+          const duplicate = pairs.find((p) => p.A === line && p.B === restated);
+          const excerpt = (s: string) => s.split(" ").slice(0, 4).join(" ");
+          Object.assign(reply, {
+            pairs: [
+              // Plausible excerpts alone do not prove the benefits match.
+              { pair: 1, a: excerpt(pairs[0].A), b: excerpt(pairs[0].B), same: "related topics" },
+              ...(duplicate
+                ? [
+                    {
+                      pair: duplicate.pair,
+                      a: line.split(" ").slice(0, 6).join(" "),
+                      b: "rest of a batch",
+                      same: "other entries proceed",
+                    },
+                  ]
+                : []),
+              // A verdict cannot cite a different pair or just punctuation.
+              { pair: 1, a: "made up", b: "made up", same: "invented" },
+              { pair: 1, a: ".", b: ".", same: "invalid" },
+              { pair: 1, a: excerpt(pairs[0].A), b: excerpt(pairs[0].B), same: "none" },
+              {
+                pair: 1,
+                a: pairs[0].A.split(" ")[0],
+                b: pairs[0].B.split(" ")[0],
+                same: "too short",
+              },
+              { pair: -1, a: "a", b: "b", same: "invented" },
+              null,
+            ],
+          });
+        } else if (request.includes("Read a job posting before seeing")) {
           Object.assign(reply, {
             business: "We provide settlement services",
             duty: "Reconcile database records",
@@ -359,6 +429,7 @@ describe("capture end to end", () => {
                   { ids: ["outbox"] },
                   { ids: ["api-relay"], quote: "invented quotation" },
                   { ids: ["head-of-line", "dlq"], quote: "Kafka event streaming" },
+                  { ids: ["paraphrase"] },
                 ],
               },
             ],
@@ -492,15 +563,27 @@ describe("capture end to end", () => {
       expect(other.status).toBe(200);
       const { folder: second } = (await other.json()) as { folder: string };
       const secondTyp = await readFile(path.join(tmp, second, "resume.typ"), "utf8");
+      // Only the plausible false positive and the paraphrase reached
+      // confirmation. The second reader does not see the suggested verdict.
+      const confirmation = requests.findLast((r) => r.includes("Act as a second resume editor"))!;
+      const checks = JSON.parse(JSON.parse(confirmation).messages[1].content).pairs;
+      expect(checks).toHaveLength(2);
+      expect(checks[1].first).toBe("rest of a batch");
+      expect(checks[1].same).toBeUndefined();
       expect(await savedOrder(second)).toEqual(["dbmodel", "telemetry"]);
       expect(secondTyp.indexOf('"dbmodel"')).toBeGreaterThan(-1);
       expect(secondTyp.indexOf('"dbmodel"')).toBeLessThan(secondTyp.indexOf('"telemetry"'));
       // A better alternative can be absent from the original shortlist.
       expect(secondTyp).toContain('"arch", "outbox", "api-relay", "head-of-line"');
       expect(secondTyp).not.toContain('"dlq"');
-      const { quotes, draftSelection } = JSON.parse(
-        await readFile(path.join(tmp, second, "ranked.json"), "utf8"),
-      );
+      const {
+        quotes,
+        draftSelection,
+        bullets: ranked,
+      } = JSON.parse(await readFile(path.join(tmp, second, "ranked.json"), "utf8"));
+      expect(ranked.map((b: { id: string }) => b.id)).not.toContain("paraphrase");
+      const alternatives = (await (await saved("/edit", second)).json()) as EditResponse;
+      expect(alternatives.bullets.some((b) => b.to === "telemetry:paraphrase")).toBe(true);
       expect(draftSelection.project).toBe("dbmodel");
       expect(draftSelection.quote).toBe("Reconcile database records");
       expect(requests.some((r) => r.includes("identified dbmodel as the closest"))).toBe(true);
@@ -558,6 +641,15 @@ describe("capture end to end", () => {
       const legacyTyp = await readFile(path.join(tmp, second, "resume.typ"), "utf8");
       expect(legacyTyp.indexOf('"dbmodel"')).toBeLessThan(legacyTyp.indexOf('"telemetry"'));
       expect(await savedOrder(second)).toEqual(["dbmodel", "telemetry"]);
+      // An automatically omitted list comes back when the summary stops naming its skills.
+      await changeResume(tmp, { folder: second, part: "summary", to: "named" });
+      expect(await readFile(path.join(tmp, second, "resume.typ"), "utf8")).toContain(
+        "skills: none",
+      );
+      await changeResume(tmp, { folder: second, part: "summary", to: "other" });
+      expect(await readFile(path.join(tmp, second, "resume.typ"), "utf8")).toContain(
+        'skills: ("SQL",)',
+      );
       // Introducing a legacy runner-up through summary proof needs a project
       // comparison and its saved opening, even without a configured overview.
       delete project.overview;

@@ -36,6 +36,7 @@ import {
   RANKED_FILE,
   requiredBullets,
   spacingsFor,
+  skillsForSummary,
   withFacts,
 } from "./tailor.js";
 
@@ -109,6 +110,7 @@ function readRanked(
   return {
     asked: kept.asked ?? [],
     draftSelection: kept.draftSelection,
+    hiddenSkills: kept.hiddenSkills,
     projectOrder,
     bullets: byRelevance(bullets, projectOrder),
     quotes: kept.quotes ?? {},
@@ -269,6 +271,7 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
     let approved = loadSummaries(root, choice.track).find(
       (s) => wording(s, choice.bullets) === choice.summary,
     );
+    const originalSkills = choice.skills ?? ranked.hiddenSkills ?? null;
     let proof: string[] = [];
     if (part === "summary") {
       approved = text ? undefined : summaries.find((s) => s.id === to);
@@ -279,7 +282,6 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
       );
       pick = {
         ...choice,
-        skills: choice.skills === null ? null : (approved?.displaySkills ?? choice.skills),
         summary: text ?? choice.summary,
         bullets: [...choice.bullets, ...added],
       };
@@ -335,8 +337,17 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
         ),
       };
     }
-    const follow = (next: Choice): Choice =>
-      approved ? { ...next, summary: wording(approved, next.bullets) } : next;
+    const listed =
+      originalSkills &&
+      (part === "summary" ? (approved?.displaySkills ?? originalSkills) : originalSkills);
+    const follow = (next: Choice): Choice => {
+      const summary = approved ? wording(approved, next.bullets) : next.summary;
+      const skills =
+        listed && (ranked.hiddenSkills || (part === "summary" && approved?.displaySkills))
+          ? skillsForSummary(summary, listed)
+          : listed;
+      return { ...next, summary, skills };
+    };
     pick = follow(pick);
     writing = true;
     let layout = await printChoice(root, typ, choice, library, pick);
@@ -355,6 +366,7 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
     // What was swapped out can always be swapped back in.
     const kept: Ranked = {
       ...ranked,
+      hiddenSkills: pick.skills === null && listed ? listed : undefined,
       bullets: [...new Set([...ranked.bullets, ...choice.bullets, ...pick.bullets].map(keyOf))].map(
         refOf,
       ),
