@@ -68,13 +68,27 @@ entry in `content/projects.yml` to the ID of that bullet. The server includes
 it even if the model leaves it out. Without an eligible overview, the model
 chooses an introduction from the available bullets.
 
-The model assigns rank 0 to the introduction. The remaining bullets compete
-on impact for the posting, starting at 1. A monitoring project might follow
-its introduction with outage recovery for an operations role and diagnosis
-validation for an AI role. Ties keep the model's shortlist order. Unranked
-details come last. The server reserves space for summary evidence and its
-introductions, then fits each project's opening and strongest result in
-relevance order before using spare space for additional details.
+The initial shortlist gives the introduction rank 0 and ranks supporting
+results by impact for this posting. A short second request compares all
+eligible bullets in the selected projects, including those the shortlist
+missed. It groups alternatives by the hiring question each answers. The
+server keeps the strongest result in each group and skips extra details
+already covered by the introduction or required summary evidence. A monitoring
+project might lead with outage recovery for an operations role and diagnosis
+validation for an AI role after the same introduction.
+
+Both requests check the wording against the applicant's facts. For explicit
+restrictions on writing code or tests or running experiments, the server also
+filters common direct claims from new drafts and swap options. Existing pages
+remain readable. A promoted result can supply a missing quote if the excerpt
+appears in the posting. If the comparison fails or misses a project's
+introduction, that project keeps its initial shortlist. In either case, a
+supporting bullet that repeats a three-word phrase from the opening moves
+behind other results. Short connecting words are ignored. This last check
+never demotes required proof or removes an option.
+The server reserves space for summary evidence and its introductions, then
+fits each project's opening and strongest result in relevance order before
+using spare space for additional distinct results.
 
 The application's private `ranked.json` stores `projectOrder` separately from
 the ranked bullets. Older drafts use their printed project order.

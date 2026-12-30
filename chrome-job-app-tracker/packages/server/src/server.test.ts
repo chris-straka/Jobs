@@ -6,6 +6,7 @@ import path from "node:path";
 import type { EditResponse, SavedResponse } from "@jat/shared";
 import { setProjectExcluded, writePrep } from "@jat/core";
 import { changeResume, rewordOptions } from "./edit.js";
+import { distinctFirst, draftCandidates, selectEvidence } from "./evidence.js";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
 import {
@@ -150,6 +151,61 @@ describe("capture end to end", () => {
     ).toEqual([b, d]);
   });
 
+  it("uses one approved result per question without dropping proof or claiming test authorship", () => {
+    const ref = (id: string) => ({ project: "a", id });
+    const library = [
+      {
+        id: "a",
+        name: "A",
+        overview: "intro",
+        bullets: [
+          ...["intro", "repeat", "proof", "backup"].map((id) => ({ id, text: id })),
+          { id: "test", text: "Authored automated tests." },
+          { id: "clause", text: "Improved a service and added a regression test." },
+          { id: "coding", text: "Wrote extensions for the compiler." },
+          { id: "run", text: "Load-tested the service." },
+          { id: "result", text: "Recovered in a simulated test." },
+        ],
+      },
+    ];
+    expect(draftCandidates(library, [])).toEqual(library);
+    const eligible = draftCandidates(library, [
+      "Never claim independent coding, test authorship or personal execution of experiments.",
+    ]);
+    expect(eligible[0].bullets.map((b) => b.id)).toEqual([
+      "intro",
+      "repeat",
+      "proof",
+      "backup",
+      "result",
+    ]);
+    const proof = [ref("proof")];
+    const initial = rankByImpact([ref("repeat"), ref("test")], proof, eligible);
+    expect(initial).toEqual(["intro", "repeat", "proof"].map(ref));
+    const groups = [
+      { ids: ["repeat", "intro"] },
+      { ids: ["test", "unknown", "result"] },
+      { ids: ["backup", "proof"] },
+    ];
+    const { ranked } = selectEvidence(initial, proof, eligible, [
+      { project: "other", groups },
+      { project: "a", groups },
+    ]);
+    expect(ranked).toEqual(["intro", "result", "proof"].map(ref));
+    expect(
+      selectEvidence(initial, proof, eligible, [{ project: "a", groups: groups.slice(1) }]).ranked,
+    ).toEqual(initial);
+    const required = requiredBullets(ranked, proof);
+    expect(fillPage(fittingOrder(ranked, required), {}, 8)).toEqual([ref("intro"), ...proof]);
+    // Even if the comparison treats a paraphrase as a new result, a
+    // distinct alternative gets the first available slot after the opening.
+    eligible[0].bullets[0].text = "Managers can export weekly reports from the dashboard.";
+    eligible[0].bullets[1].text = "Enabled each manager to export weekly statements.";
+    const ordered = ["intro", "repeat", "result"].map(ref);
+    expect(distinctFirst(ordered, [], eligible)).toEqual(["intro", "result", "repeat"].map(ref));
+    expect(distinctFirst(ordered, [ref("repeat")], eligible)).toEqual(ordered);
+  });
+
   it("uses the approved summary with its proof, fits one page, and says why", async () => {
     const tmp = await mkFixture();
     // A stale setting in a private library cannot override a posting.
@@ -159,11 +215,16 @@ describe("capture end to end", () => {
         id: string;
         overview?: string;
         impact_order?: string[];
-        bullets: { id: string }[];
+        bullets: { id: string; text: string }[];
       }[];
     };
     const project = library.projects.find((p) => p.id === "telemetry")!;
     project.overview = "arch";
+    project.bullets.push({ id: "blocked", text: "Updated a service by writing tests." });
+    await writeFile(
+      path.join(tmp, "content", "invariants.yml"),
+      'invariants: ["Never claim test authorship."]',
+    );
     project.impact_order = ["arch", "api-relay", "outbox"];
     await writeFile(projects, Bun.YAML.stringify(library));
     await writeFile(
@@ -226,7 +287,24 @@ describe("capture end to end", () => {
         requests.push(String((init as RequestInit).body));
         const request = requests.at(-1)!;
         const reply = structuredClone(canned);
-        if (request.includes("Reconcile database records")) {
+        if (
+          request.includes("Compare evidence for the selected projects") &&
+          request.includes("Reconcile database records")
+        ) {
+          Object.assign(reply, {
+            projects: [
+              {
+                project: "telemetry",
+                groups: [
+                  { ids: ["arch"], quote: "Docker deployments" },
+                  { ids: ["outbox"] },
+                  { ids: ["api-relay"], quote: "invented quotation" },
+                  { ids: ["head-of-line", "dlq"], quote: "Kafka event streaming" },
+                ],
+              },
+            ],
+          });
+        } else if (request.includes("Reconcile database records")) {
           reply.projectOrder = ["dbmodel", "telemetry"];
           reply.bullets[3].rank = 1;
           reply.bullets[4].rank = 0;
@@ -310,6 +388,14 @@ describe("capture end to end", () => {
       const { spots, summaries, bullets } = (await (await saved("/edit")).json()) as EditResponse;
       expect(summaries.some((s) => s.to === "excluded")).toBe(false);
       expect(bullets.some((b) => b.to.startsWith("hci:"))).toBe(false);
+      expect(bullets.some((b) => b.to === "telemetry:blocked")).toBe(false);
+      await expect(
+        changeResume(tmp, {
+          folder: body.folder,
+          part: "telemetry:api-relay",
+          to: "telemetry:blocked",
+        }),
+      ).rejects.toThrow("excluded or unavailable");
       expect(spots.find((s) => s.part === "dbmodel:normalize")?.proof).toBe(true);
       const prep = await saved("/prep");
       expect(prep.headers.get("access-control-allow-origin")).toBeNull();
@@ -345,7 +431,13 @@ describe("capture end to end", () => {
       expect(await savedOrder(second)).toEqual(["dbmodel", "telemetry"]);
       expect(secondTyp.indexOf('"dbmodel"')).toBeGreaterThan(-1);
       expect(secondTyp.indexOf('"dbmodel"')).toBeLessThan(secondTyp.indexOf('"telemetry"'));
-      expect(secondTyp).toContain('"arch", "outbox", "api-relay"');
+      // A better alternative can be absent from the original shortlist.
+      expect(secondTyp).toContain('"arch", "outbox", "api-relay", "head-of-line"');
+      expect(secondTyp).not.toContain('"dlq"');
+      const { quotes } = JSON.parse(await readFile(path.join(tmp, second, "ranked.json"), "utf8"));
+      expect(quotes["telemetry:head-of-line"]).toBe("Kafka event streaming");
+      expect(quotes["telemetry:arch"]).toBe("backend engineer");
+      expect(quotes["telemetry:api-relay"]).toBeUndefined();
       const secondGuide = await readFile(path.join(tmp, second, "interview-prep.md"), "utf8");
       expect(secondGuide).toContain("When can an alert repeat?");
       expect(secondGuide.indexOf("When can an alert repeat?")).toBeLessThan(
@@ -427,6 +519,15 @@ describe("capture end to end", () => {
       const introduced = await readFile(secondFile, "utf8");
       expect(introduced).toContain('"arch", "outbox"');
       expect(introduced).not.toContain('"api-relay"');
+      // An old opening blocked for new selections keeps its place during
+      // an unrelated edit, even when ranked.json no longer offers it.
+      project.bullets.find((b) => b.id === "arch")!.text = "Authored automated tests.";
+      await writeFile(projects, Bun.YAML.stringify(library));
+      await changeResume(tmp, { folder: second, part: "summary", to: "other" });
+      expect(await readFile(secondFile, "utf8")).toContain('"arch", "outbox"');
+      await expect(
+        changeResume(tmp, { folder: second, part: "telemetry:arch", to: "telemetry:api-relay" }),
+      ).rejects.toThrow("introduces the project");
       await cp(path.join(REAL_ROOT, "content", "projects.yml"), projects);
       expect((await saved("/edit")).status).toBe(200);
       const personal = path.join(tmp, body.folder, "interview-prep.md");

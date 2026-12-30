@@ -5,7 +5,9 @@ import {
   buildResumes,
   loadApplicantFacts,
   inUse,
+  loadInvariants,
   loadLibrary,
+  loadSummaries,
   loadTailoringNotes,
   availableSummaries,
   readApplicationStatus,
@@ -16,6 +18,7 @@ import {
 } from "@jat/core";
 import type { BulletRef, ChangeRequest, EditResponse, LibraryProject } from "@jat/shared";
 import { buildResumeTyp } from "./draft.js";
+import { draftCandidates } from "./evidence.js";
 import { askJson, modelConfigFromEnv, POSTING_LIMIT } from "./model.js";
 import {
   IMPACT_GUIDANCE,
@@ -89,12 +92,11 @@ function open(root: string, folder: string): { typ: string; before: string; choi
 function readRanked(
   root: string,
   folder: string,
-  library: LibraryProject[],
+  eligible: LibraryProject[],
   printed: BulletRef[],
 ): Ranked {
   const file = path.join(root, folder, RANKED_FILE);
   const kept: Partial<Ranked> = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  const eligible = inUse(library);
   const bullets = orderWithinProjects(knownBullets(kept.bullets, eligible), eligible);
   // Legacy drafts only establish the order of printed projects. Their runners-up
   // still need comparing if an edit brings one onto the page.
@@ -121,16 +123,19 @@ const refOf = (key: string): BulletRef => {
 export function editOptions(root: string, folder: string): EditResponse {
   const { typ, choice } = open(root, folder);
   const library = loadLibrary(root);
-  const summaries = availableSummaries(root, choice.track, inUse(library));
-  const ranked = readRanked(root, folder, library, choice.bullets);
+  // Existing pages stay readable, but new choices must meet today's rules.
+  const eligible = draftCandidates(inUse(library), loadInvariants(root));
+  const summaries = availableSummaries(root, choice.track, eligible);
+  const ranked = readRanked(root, folder, eligible, choice.bullets);
   const wording = (s: ApprovedSummary): string =>
     summaryFor(s, ranked.asked, [...choice.bullets, ...s.backedBy.map(refOf)], library);
-  const approved = summaries.find((s) => wording(s) === choice.summary);
+  // Keep the proof tied to a saved summary even if it is no longer offered.
+  const approved = loadSummaries(root, choice.track).find((s) => wording(s) === choice.summary);
   const proof = approved?.backedBy ?? [];
   const { side, spots } = resumeSpots(root, typ);
   const used = new Set(choice.bullets.map(keyOf));
   // The rest of the projects already on the page come after the runners-up.
-  const siblings = inUse(library)
+  const siblings = eligible
     .filter((p) => choice.bullets.some((b) => b.project === p.id))
     .flatMap((p) => p.bullets.map((b) => keyOf({ project: p.id, id: b.id })));
   const offered = [...new Set([...ranked.bullets.map(keyOf), ...siblings])];
@@ -250,13 +255,15 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
   try {
     let pick: Choice = choice;
     const current = loadLibrary(root);
-    const eligible = inUse(current);
+    const eligible = draftCandidates(inUse(current), loadInvariants(root));
     const summaries = availableSummaries(root, choice.track, eligible);
-    let ranked = readRanked(root, folder, current, choice.bullets);
+    let ranked = readRanked(root, folder, eligible, choice.bullets);
     const wording = (s: ApprovedSummary, on: BulletRef[]): string =>
       summaryFor(s, ranked.asked, on, loadLibrary(root));
     // Follows the bullets unless the applicant worded it.
-    let approved = summaries.find((s) => wording(s, choice.bullets) === choice.summary);
+    let approved = loadSummaries(root, choice.track).find(
+      (s) => wording(s, choice.bullets) === choice.summary,
+    );
     let proof: string[] = [];
     if (part === "summary") {
       approved = text ? undefined : summaries.find((s) => s.id === to);
@@ -287,8 +294,23 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
       // Preserve the model's opening when a project has no configured overview,
       // including runners-up brought onto the page by a supporting bullet.
       const withOpenings = withSavedOpenings(eligible, [...choice.bullets, ...ranked.bullets]);
-      const selected = orderWithinProjects(pick.bullets, withOpenings);
-      if (part !== "summary" && selected.some((b) => keyOf(b) === part)) {
+      // An older opening can be on the page but ineligible for new drafts.
+      // Keep it in place only while still printed. Never offer it to the model.
+      const forLayout = (projects: LibraryProject[]) =>
+        projects.map((p) => {
+          const old = choice.bullets.find((b) => b.project === p.id);
+          if (!old || !pick.bullets.includes(old) || p.bullets.some((b) => b.id === old.id))
+            return p;
+          const opening = current.find((v) => v.id === p.id)?.bullets.find((b) => b.id === old.id);
+          return opening ? { ...p, overview: old.id, bullets: [opening, ...p.bullets] } : p;
+        });
+      const selected = orderWithinProjects(pick.bullets, forLayout(withOpenings));
+      const replacingOpening = choice.bullets.find((b) => b.project === project)?.id === id;
+      if (
+        part !== "summary" &&
+        (selected.some((b) => keyOf(b) === part) ||
+          (replacingOpening && selected.some((b) => b.project === project)))
+      ) {
         throw new Error(
           "This bullet introduces the project. Reword it or swap a supporting bullet.",
         );
@@ -304,7 +326,7 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
         projectOrder: ranked.projectOrder,
         bullets: orderWithinProjects(
           selected.toSorted((a, b) => position(a) - position(b)),
-          withSavedOpenings(withOpenings, ranked.bullets),
+          forLayout(withSavedOpenings(withOpenings, ranked.bullets)),
         ),
       };
     }

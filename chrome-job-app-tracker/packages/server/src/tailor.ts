@@ -15,6 +15,7 @@ import {
 } from "@jat/core";
 import type { BulletRef, LibraryProject } from "@jat/shared";
 import { buildResumeTyp, type DraftKnobs, TIGHT_KNOBS } from "./draft.js";
+import { distinctFirst, draftCandidates, EVIDENCE_PROMPT, selectEvidence } from "./evidence.js";
 import {
   askJson,
   type Effort,
@@ -122,7 +123,7 @@ projectOrder: an ordered array of project IDs, most relevant first. Include each
 
 export const IMPACT_GUIDANCE = `Read the posting as the hiring manager. Identify the two or three most important responsibilities, distinguishing them from optional tools and generic qualities.
 For EACH selected project use rank 0 for one opening bullet that tells a new reader what the project does, who uses it or what it produces. Include the marked overview if available. Otherwise choose the clearest explanation from the project's eligible bullets. A failure test, implementation detail or performance figure alone is a poor introduction.
-Rank the remaining bullets independently for this posting, starting at 1 for the strongest evidence of a central responsibility. Consider relevance and the outcome for the user. Break ties by the strength of the evidence. Ignore library order. Give each supporting bullet a distinct, consecutive rank. Avoid repeating the overview.`;
+Rank the remaining bullets independently for this posting, starting at 1 for the strongest evidence of a central responsibility. Consider relevance and the outcome for the user. Break ties by the strength of the evidence. Ignore library order. Give each supporting bullet a distinct, consecutive rank. Compare each result against the opening and the results above it. Prefer evidence that answers a new hiring question.`;
 
 const RESUME_PROMPT = `You choose what goes on a one-page resume for one job posting.
 
@@ -130,10 +131,10 @@ The reader is the person hiring. They wrote the posting, know the job, and give 
 
 Reply with JSON only: {"projectOrder": [string], "summary": string, "summary_quote": string, "bullets": [{"project": string, "id": string, "rank": number, "quote": string, "question": string, "drill": string}], "skills": [string], "asked": [string]}
 
-Compare all eligible projects and shortlist those that together make the strongest case on one page.
+Compare all eligible projects and shortlist those that together make the strongest case on one page. Prefer two or three projects with distinct supporting results to four thin examples. Include more only for an otherwise missing core requirement.
 ${PROJECT_GUIDANCE}
 summary: the id of the one in SUMMARIES that fits this posting best. The bullets that prove it are put on the page for you.
-bullets: after ranking projects, choose up to 15 distinct project/id pairs from the LIBRARY across those projects. Include and rank the chosen summary's supporting bullets and their project overviews. Omit repeated or weak claims. Each bullet rank applies only within its own project.
+bullets: after ranking projects, choose up to 15 distinct project/id pairs from the LIBRARY across those projects. Include and rank the chosen summary's supporting bullets and their project overviews. Omit repeated or weak claims. Reject any line whose wording implies a personal contribution contradicted by the applicant facts. Each bullet rank applies only within its own project.
 ${IMPACT_GUIDANCE}
 question: one concrete interview question under 35 words about that bullet, relevant to this role. Ask about a mechanism, test, failure mode or trade-off. Do not assume personal authorship or invent experience. End with a question mark.
 drill: one short practice exercise for answering that question aloud. Use only the bullet's facts. For example, trace one input or describe how to check a result. Never include commands, links or personal information.
@@ -392,11 +393,12 @@ export async function tailorResume(
   const cfg = opts.cfg === undefined ? modelConfigFromEnv() : opts.cfg;
   if (!cfg) throw new Error("the model is turned off");
   const { root, folder, track, region } = input;
-  let library = inUse(loadLibrary(root));
+  const facts = loadApplicantFacts(root, region);
+  const candidates = () => draftCandidates(inUse(loadLibrary(root)), facts.invariants);
+  let library = candidates();
   if (!library.length) throw new Error("No eligible projects. Use ja projects to enable one.");
   const skills = loadSkills(root, track);
   let summaries = availableSummaries(root, track, library);
-  const facts = loadApplicantFacts(root, region);
   const preferences = loadTailoringNotes(root);
   const system = withFacts(RESUME_PROMPT, facts.invariants, preferences);
   const typ = path.join(root, folder, "resume.typ");
@@ -416,24 +418,56 @@ export async function tailorResume(
       `ROLE: ${input.role ?? ""}\nPOSTING:\n${input.description.slice(0, POSTING_LIMIT)}`,
     { effort: opts.effort ?? "high", timeoutMs: 180000, signal: opts.signal, stream: true },
   );
-  // A project may have been switched off during a long model run.
-  library = inUse(loadLibrary(root));
-  summaries = availableSummaries(root, track, library);
-  const summary = summaries.find((x) => x.id === json.summary) ?? summaries.at(0);
-  const proof = (summary?.backedBy ?? []).map((x) => {
-    const [project, id] = x.split(":");
-    return { project, id };
+  const shortlist = () => {
+    const summary = summaries.find((x) => x.id === json.summary) ?? summaries.at(0);
+    const proof = (summary?.backedBy ?? []).map((x) => {
+      const [project, id] = x.split(":");
+      return { project, id };
+    });
+    return { summary, proof, bullets: rankByImpact(json.bullets, proof, library) };
+  };
+  // Give the editor the ranked draft as well as the alternatives it missed.
+  const first = shortlist();
+  const compare = library.flatMap((p) => {
+    const opening = first.bullets.find((b) => b.project === p.id);
+    return opening && p.bullets.length > 1 ? [{ ...p, overview: opening.id }] : [];
   });
-  const quotes = quotesFrom(json, input.description.slice(0, POSTING_LIMIT));
+  let reviews: unknown;
+  if (compare.length) {
+    try {
+      const reply = await askJson(
+        cfg,
+        withFacts(EVIDENCE_PROMPT, facts.invariants, preferences),
+        `RANKED SHORTLIST: ${first.bullets.map(key).join(", ")}\n\n` +
+          `PROJECTS:\n${libraryText(compare)}\n\nREQUIRED SUMMARY PROOF: ${first.summary?.backedBy.join(", ") ?? ""}\n\n` +
+          `ROLE: ${input.role ?? ""}\nPOSTING:\n${input.description.slice(0, POSTING_LIMIT)}`,
+        { effort: "off", timeoutMs: 18000, signal: opts.signal },
+      );
+      reviews = reply.json.projects;
+    } catch {
+      opts.signal?.throwIfAborted();
+      console.warn("Evidence comparison unavailable. Keeping the initial shortlist.");
+    }
+  }
+  // A project may have been switched off during a long model run.
+  library = candidates();
+  summaries = availableSummaries(root, track, library);
+  const { summary, proof, bullets: initial } = shortlist();
   const projectOrder = await completeProjectOrder(
     json.projectOrder,
-    [...knownBullets(json.bullets, library), ...proof],
+    initial,
     library,
     input,
     cfg,
     opts.signal,
   );
-  const ranked = rankByImpact(json.bullets, proof, library, projectOrder);
+  const { ranked: compared, reasons } = selectEvidence(
+    byRelevance(initial, projectOrder),
+    proof,
+    library,
+    reviews,
+  );
+  const ranked = distinctFirst(compared, proof, library);
   const questions: Record<string, string> = {};
   const drills: Record<string, string> = {};
   for (const b of Array.isArray(json.bullets) ? json.bullets : []) {
@@ -468,11 +502,16 @@ export async function tailorResume(
     layout = await print(pick);
   }
   // What didn't make the page is offered when a bullet is swapped.
+  const posting = input.description.slice(0, POSTING_LIMIT);
+  const printed = new Set(pick.bullets.map(key));
   const kept: Ranked = {
     asked,
     projectOrder,
     bullets: ranked,
-    quotes,
+    quotes: {
+      ...quotesFrom({ bullets: reasons.filter((b) => printed.has(key(b))) }, posting),
+      ...quotesFrom(json, posting),
+    },
     questions,
     drills,
   };
