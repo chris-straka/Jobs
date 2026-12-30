@@ -35,6 +35,8 @@ never shell out to a duplicate.
 ja add https://posting            # prompts for the rest
 ja build applications/2026-09-02_company_role   # one
 ja build                                        # everything
+ja projects --json                              # projects available for tailoring
+ja prep <folder>                                # refresh the private study guide
 ja list                                         # tracker + drift check
 ja status <folder> applied                      # csv + job.md together
 ja share                                        # update the public progress page
@@ -109,10 +111,11 @@ instead of deleting it. New resumes skip it and saved ones still build.
    names for skills, but not its sentences, job title, company, or city.
 
 **AI tools.** The engineering is the headline and the tool is a detail inside
-it. Name the tool. Don't open with it, call Chris "AI-driven", or give it a
-sentence of its own. Bring it up when the posting asks for it. The exception is
-the `claude` summary, which leads with the project and commit counts and is only
-for postings that ask for Claude or AI coding tools.
+it. Name the tool when the posting asks for it. Follow the applicant's
+`content/tailoring.md` preferences and exclusions from `ja projects --json`.
+Describe results accurately without implying personal authorship of generated
+code or tests. Put the strongest relevant project first, even when a different
+project supports the summary. No readiness ratings are required.
 
 Approved summaries live in `content/summaries.yml`, and the tracker picks from
 them. Prefer one of those; add or change one only with Chris's approval.

@@ -2,8 +2,8 @@
 
 Click-to-capture companion for the Jobs repo. On a job posting, hit Save in the
 bar at the bottom of the page and confirm the fields: the posting lands as a new
-`applications/YYYY-MM-DD_company_role/` folder with a fit report, exactly as
-if you had run `ja add` yourself.
+`applications/YYYY-MM-DD_company_role/` folder alongside a one-page résumé
+and a private interview guide.
 
 All repo operations live in `packages/core/` (`@jat/core`): the `ja` CLI,
 the server, and the tests all call it. Install the CLI once with
@@ -47,12 +47,33 @@ enforces one page and no TODO bullets, and suggested bullet ids are filtered
 against the library in code — unknown ids are dropped, so the model cannot
 invent experience into a factual document.
 
+### Interview prep and project selection
+
+Open a saved job and choose **Interview prep** above the résumé. Each project
+has questions, evidence from the page, short practice exercises and any
+matching quotes from the posting. **Back to résumé** returns to the same
+preview. Missing quotes mean the tracker has no verified excerpt to show.
+
+The model ranks projects by fit and suggests questions and exercises in
+the same request. Only approved bullets can print. Supporting bullets are
+reserved space without forcing their projects to the top. The guide follows
+the final printed order after fitting or editing. With no model suggestions,
+local practice prompts cover the selected bullets.
+
+`ja build` writes `interview-prep.md` locally after a successful application
+build. Keep personal notes in `notes.md`. The guide stays out of both PDFs
+and the public progress page. Use `ja prep --all` for older applications.
+Use `ja projects` to see IDs. Optional exclusions live in
+`.jat/excluded-projects.json` and apply to new selections and swap suggestions.
+
 ### Skills in the summary
 
 `{skills}` in `content/summaries.yml` becomes up to four skills the posting
 asks for that a project on that resume uses, going by the project's `stack`.
 With fewer than two, the summary's own `skills` fill it. It follows the bullets
 when one is swapped, unless you worded the summary yourself.
+An optional `display_skills` list on an approved summary sets the skills
+section for that selection.
 
 ### Changing a resume
 

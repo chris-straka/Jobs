@@ -1,7 +1,14 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { allResumes, buildResumes } from "@jat/core";
+import {
+  allResumes,
+  buildResumes,
+  loadLibrary,
+  setProjectExcluded,
+  writePrep,
+  readPrep,
+} from "@jat/core";
 import { AppStatus } from "@jat/shared";
 import { addCommand } from "./add.js";
 import { extensionCommand } from "./extension-cmd.js";
@@ -17,6 +24,8 @@ import pkg from "../package.json" with { type: "json" };
 const COMMANDS = [
   "add",
   "build",
+  "projects",
+  "prep",
   "list",
   "status",
   "share",
@@ -33,6 +42,8 @@ function sparse(root: string): string {
   return `
   add       Create a new job application
   build     compile resumes (default: all)
+  projects  list projects or exclude one from future drafts
+  prep      view or refresh a private interview guide
   list      tracker table + drift warnings
   status    move an application (csv + job.md)
   share     update the public progress page
@@ -56,6 +67,10 @@ Usage: ja [--root DIR] <command> [args]   (default root: $REPO_ROOT, cwd, or the
       scaffold applications/YYYY-MM-DD_company_role/ (missing flags are prompted)
   build [targets...]
       compile resumes, fail on >1 page or TODO bullets (default: all)
+  projects [id exclude|include] [--json]
+      list projects or leave one out of future drafts
+  prep <folder> | --all
+      refresh and show an interview guide or generate guides for all saved applications
   list [--status stage] [clipboard]
       tracker table with pdf state and csv/job.md drift warnings
   status <folder> <draft|applied|interviewing|offer|rejected|withdrawn>
@@ -90,7 +105,7 @@ function rootFrom(argv: string[]): { root: string; rest: string[] } {
   if (idx !== -1) {
     const root = argv[idx + 1];
     if (!root) die("--root needs a value");
-    return { root, rest: [...argv.slice(0, idx), ...argv.slice(idx + 2)] };
+    return { root: path.resolve(root), rest: [...argv.slice(0, idx), ...argv.slice(idx + 2)] };
   }
   return { root: defaultRoot(), rest: argv };
 }
@@ -107,6 +122,61 @@ async function main(): Promise<void> {
     return;
   }
   switch (cmd) {
+    case "projects": {
+      const usage = "Usage: ja projects [id exclude|include] [--json]";
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { json: { type: "boolean" }, help: { type: "boolean", short: "h" } },
+      });
+      if (values.help) {
+        console.log(usage);
+        return;
+      }
+      try {
+        const [id, action] = positionals;
+        if (positionals.length) {
+          if (positionals.length !== 2 || !["include", "exclude"].includes(action)) die(usage);
+          setProjectExcluded(root, id, action === "exclude");
+        }
+        const rows = loadLibrary(root)
+          .filter((p) => !id || p.id === id)
+          .map(({ id, name, excluded }) => ({ id, name, excluded }));
+        console.log(
+          values.json
+            ? JSON.stringify(rows, null, 2)
+            : rows
+                .map((p) => p.id.padEnd(25) + p.name + (p.excluded ? " (excluded)" : ""))
+                .join("\n"),
+        );
+      } catch (e) {
+        die(String(e));
+      }
+      return;
+    }
+    case "prep": {
+      const usage = "Usage: ja prep <folder> | --all";
+      if (args.includes("--help") || args.includes("-h")) {
+        console.log(usage);
+        return;
+      }
+      if (args.length !== 1) die(usage);
+      const all = args[0] === "--all";
+      const folders = all
+        ? allResumes(root).map((f) => path.dirname(f))
+        : [path.relative(root, path.resolve(root, args[0]))];
+      for (const folder of folders) {
+        try {
+          const target = writePrep(root, folder);
+          if (all) console.log(target);
+          else console.log(readPrep(root, folder));
+        } catch (e) {
+          console.error(folder, String(e));
+          process.exitCode = 1;
+        }
+      }
+      return;
+    }
     case "add":
       await addCommand(root, args);
       return;

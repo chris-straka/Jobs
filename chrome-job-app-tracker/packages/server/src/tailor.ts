@@ -8,7 +8,7 @@ import {
   inUse,
   loadLibrary,
   loadSkills,
-  loadSummaries,
+  availableSummaries,
   summaryFor,
   loadTailoringNotes,
   measureResume,
@@ -39,6 +39,9 @@ export interface Ranked {
   bullets: BulletRef[];
   /** The posting's words behind a choice, by "project:bullet" or "summary:id". */
   quotes: Record<string, string>;
+  /** Interview questions only. Answers always come from the printed bullets. */
+  questions?: Record<string, string>;
+  drills?: Record<string, string>;
 }
 
 /** The model's reasons, kept only when the posting really says them. */
@@ -56,7 +59,8 @@ function quotesFrom(json: Record<string, unknown>, posting: string): Record<stri
   }
   return Object.fromEntries(
     given.flatMap(([key, quote]) => {
-      if (typeof quote !== "string" || !plain(quote)) return [];
+      if (typeof quote !== "string" || !plain(quote) || quote.trim().split(/\s+/).length > 25)
+        return [];
       return said.includes(` ${plain(quote)} `) ? [[key, quote.replace(/\s+/g, " ").trim()]] : [];
     }),
   );
@@ -98,10 +102,12 @@ const RESUME_PROMPT = `You choose what goes on a one-page resume for one job pos
 
 The reader is the person hiring. They wrote the posting, know the job, and give each resume under a minute. Make the strongest true case that this applicant can do this work, using only what is in the LIBRARY.
 
-Reply with JSON only: {"summary": string, "summary_quote": string, "bullets": [{"project": string, "id": string, "quote": string}], "skills": [string], "asked": [string]}
+Reply with JSON only: {"summary": string, "summary_quote": string, "bullets": [{"project": string, "id": string, "quote": string, "question": string, "drill": string}], "skills": [string], "asked": [string]}
 
 summary: the id of the one in SUMMARIES that fits this posting best. The bullets that prove it are put on the page for you.
-bullets: 12 to 15 project/id pairs from the LIBRARY, ranked, most convincing first. The page is filled from the top of your list until it is full, usually after 6 to 9, so the order decides what the reader sees. Judge a project by its stack and by what its bullets prove, against what the posting needs most. A measured result beats a description, and a few projects that each prove something different beat one shown at length.
+bullets: up to 15 project/id pairs from the LIBRARY, ranked, most convincing first. Include the chosen summary's supporting bullets in this ranking. Lead with the project that best demonstrates the employer's central problem. Choose distinct results the applicant can discuss. Skip repeated claims and filler.
+question: one concrete interview question under 35 words about that bullet, relevant to this role. Ask about a mechanism, test, failure mode or trade-off. Do not assume personal authorship or invent experience. End with a question mark.
+drill: one short practice exercise for answering that question aloud. Use only the bullet's facts. For example, trace one input or describe how to check a result. Never include commands, links or personal information.
 quote and summary_quote: the posting's own words that this answers, copied exactly, one phrase or sentence of at most 25 words. The applicant sees it as the reason for the choice. Use "" when nothing in the posting asks for it.
 skills: the SKILLS list, same items and spelling, with what the posting asks for first.
 asked: only the SKILLS the posting names or plainly needs, same spelling, most important first. They go in the summary, so leave out near-duplicates: TypeScript or JS, not both.
@@ -231,9 +237,10 @@ export async function tailorResume(
   const cfg = opts.cfg === undefined ? modelConfigFromEnv() : opts.cfg;
   if (!cfg) throw new Error("the model is turned off");
   const { root, folder, track, region } = input;
-  const library = inUse(loadLibrary(root));
+  let library = inUse(loadLibrary(root));
+  if (!library.length) throw new Error("No eligible projects. Use ja projects to enable one.");
   const skills = loadSkills(root, track);
-  const summaries = loadSummaries(root, track);
+  let summaries = availableSummaries(root, track, library);
   const facts = loadApplicantFacts(root, region);
   const preferences = loadTailoringNotes(root);
   const system = withFacts(RESUME_PROMPT, facts.invariants, preferences);
@@ -249,11 +256,14 @@ export async function tailorResume(
     cfg,
     system,
     `LIBRARY:\n${libraryText(library)}\n\n` +
-      `SUMMARIES:\n${summaries.map((x) => `${x.id}: ${x.text}`).join("\n")}\n\nSKILLS:\n${skills.join(", ")}\n\n` +
+      `SUMMARIES:\n${summaries.map((x) => `${x.id}: ${x.text} [support: ${x.backedBy.join(", ")}]`).join("\n")}\n\nSKILLS:\n${skills.join(", ")}\n\n` +
       `EDUCATION (already on the resume):\n${facts.education.join("\n")}\n\n` +
       `POSTING:\n${input.description.slice(0, POSTING_LIMIT)}`,
     { effort: opts.effort ?? "high", timeoutMs: 180000, signal: opts.signal, stream: true },
   );
+  // A project may have been switched off during a long model run.
+  library = inUse(loadLibrary(root));
+  summaries = availableSummaries(root, track, library);
   const chosen = knownBullets(json.bullets, library);
   if (chosen.length === 0) throw new Error("the model chose no bullets");
   const summary = summaries.find((x) => x.id === json.summary) ?? summaries.at(0);
@@ -261,22 +271,38 @@ export async function tailorResume(
     const [project, id] = x.split(":");
     return { project, id };
   });
-  const ranked = knownBullets([...proof, ...chosen], library);
+  const quotes = quotesFrom(json, input.description.slice(0, POSTING_LIMIT));
+  const key = (b: BulletRef) => b.project + ":" + b.id;
+  // Reserve room for proof, but keep the most relevant project first in print.
+  const ranked = knownBullets([...chosen, ...proof], library);
+  const questions: Record<string, string> = {};
+  const drills: Record<string, string> = {};
+  for (const b of Array.isArray(json.bullets) ? json.bullets : []) {
+    if (!b || !ranked.some((r) => key(r) === key(b))) continue;
+    if (typeof b.question === "string") questions[key(b)] = b.question.trim();
+    if (typeof b.drill === "string") drills[key(b)] = b.drill.trim();
+  }
   const asked = (Array.isArray(json.asked) ? (json.asked as unknown[]) : []).filter(
     (x): x is string => typeof x === "string" && skills.includes(x),
   );
-  const bullets = fillPage(ranked, lines, room);
+  const selected = fillPage(knownBullets([...proof, ...ranked], library), lines, room);
+  const bullets = ranked.filter((b) => selected.some((s) => key(s) === key(b)));
+  const required = new Set(proof.map(key));
+  if (proof.some((p) => !bullets.some((b) => key(p) === key(b))))
+    throw new Error("Summary evidence does not fit on one page.");
   const summaryWith = (on: BulletRef[]): string | undefined =>
     summary && summaryFor(summary, asked, on, library);
   let pick: Choice = {
     summary: summaryWith(bullets),
     bullets,
-    skills: reorderSkills(skills, json.skills),
+    skills: summary?.displaySkills ?? reorderSkills(skills, json.skills),
   };
   let layout = await print(pick);
 
   while (layout.pages > 1 && pick.bullets.length > 1) {
-    const fewer = pick.bullets.slice(0, -1);
+    const drop = pick.bullets.findLastIndex((b) => !required.has(key(b)));
+    if (drop < 0) break;
+    const fewer = pick.bullets.toSpliced(drop, 1);
     pick = { ...pick, bullets: fewer, summary: summaryWith(fewer) };
     layout = await print(pick);
   }
@@ -284,7 +310,9 @@ export async function tailorResume(
   const kept: Ranked = {
     asked,
     bullets: ranked,
-    quotes: quotesFrom(json, input.description.slice(0, POSTING_LIMIT)),
+    quotes,
+    questions,
+    drills,
   };
   await writeFile(path.join(root, folder, RANKED_FILE), JSON.stringify(kept));
   return { pick, ranked, layout, build: buildResumes(root, [folder]) };

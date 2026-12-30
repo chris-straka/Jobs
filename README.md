@@ -25,6 +25,15 @@ claude "tailor applications/2026-09-02_example-co_quality-engineer to job.md"
 # 3. compile + verify it's still one page:
 ja build applications/2026-09-02_example-co_quality-engineer
 
+# Optional. Read the private guide or refresh guides for older applications.
+ja prep applications/2026-09-02_example-co_quality-engineer
+ja prep --all
+
+# List projects. Use an ID from that list to change future selections.
+ja projects --json
+ja projects PROJECT_ID exclude
+ja projects PROJECT_ID include
+
 # later: check the tracker, move status (csv + job.md together)
 ja list
 ja status applications/2026-09-02_example-co_quality-engineer applied
@@ -41,7 +50,8 @@ you edit.
   your *default* pitch changes, not for one posting.
 - `templates/lib.typ` — the renderer. All layout lives here.
 - `applications/` — the archive. `job.md` is the posting verbatim, `chris-straka-resume.pdf`
-  is exactly what you sent.
+  is exactly what you sent. Each successful application build writes a private
+  `interview-prep.md` beside it. Keep your own notes in `notes.md`.
 - `generic/` — the general resume. `generic/build.sh` builds it for Canada, the
   US, and the UK, and in French and German from `content/i18n/`.
 - `applications.csv` — the tracker. `ja list` shows it with pdf + status checks;

@@ -3,6 +3,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { z } from "zod";
 import { canonicalPostingUrl } from "@jat/shared";
+import { writeFileSafely } from "./write.js";
 import type { BulletRef, LibraryProject } from "@jat/shared";
 
 const ProjectsFile = z.object({
@@ -28,6 +29,7 @@ const SummariesFile = z.object({
       /** Named in place of "{skills}" when the posting asks for too few. */
       skills: z.array(z.string()).default([]),
       backed_by: z.array(z.string()).default([]),
+      display_skills: z.array(z.string()).min(1).optional(),
     }),
   ),
 });
@@ -37,6 +39,8 @@ export interface ApprovedSummary {
   id: string;
   text: string;
   backedBy: string[];
+  /** Optional approved list for this summary's skills section. */
+  displaySkills?: string[];
   /** Named when the posting asks for too few that the page can show. */
   skills: string[];
 }
@@ -119,7 +123,13 @@ export function loadSummaries(root: string, track: string): ApprovedSummary[] {
   if (!existsSync(file)) return [];
   return SummariesFile.parse(yaml.load(readFileSync(file, "utf8")))
     .summaries.filter((s) => s.track === track)
-    .map((s) => ({ id: s.id, text: s.text, skills: s.skills, backedBy: s.backed_by }));
+    .map((s) => ({
+      id: s.id,
+      text: s.text,
+      skills: s.skills,
+      backedBy: s.backed_by,
+      displaySkills: s.display_skills,
+    }));
 }
 
 /** What a stack calls a skill when it doesn't use the skill's own name. */
@@ -202,14 +212,56 @@ export function loadTailoringNotes(root: string): string {
  * Read the master bullet library. Unknown keys (e.g. `track`) are ignored.
  */
 export function loadLibrary(root: string): LibraryProject[] {
-  return loadLibraryFrom(readFileSync(path.join(root, "content", "projects.yml"), "utf8"));
+  const excluded = exclusions(root);
+  return loadLibraryFrom(readFileSync(path.join(root, "content", "projects.yml"), "utf8")).map(
+    (p) => ({
+      ...p,
+      excluded: excluded.has(p.id),
+    }),
+  );
+}
+
+const exclusionsPath = (root: string) => path.join(root, ".jat", "excluded-projects.json");
+
+export function exclusions(root: string): Set<string> {
+  const file = exclusionsPath(root);
+  if (!existsSync(file)) return new Set();
+  try {
+    return new Set(z.array(z.string()).parse(JSON.parse(readFileSync(file, "utf8"))));
+  } catch {
+    throw new Error("Check .jat/excluded-projects.json before choosing projects.");
+  }
+}
+
+export function setProjectExcluded(root: string, id: string, excluded: boolean): void {
+  const library = loadLibrary(root);
+  if (!library.some((p) => p.id === id))
+    throw new Error("Unknown project. Run ja projects to see the IDs.");
+  const blocked = exclusions(root);
+  if (excluded) blocked.add(id);
+  else blocked.delete(id);
+  writeFileSafely(exclusionsPath(root), JSON.stringify([...blocked].sort(), null, 2) + "\n");
 }
 
 /** What new choices are made from. Saved resumes can still use a retired bullet. */
 export function inUse(library: LibraryProject[]): LibraryProject[] {
   return library
-    .map((p) => ({ ...p, bullets: p.bullets.filter((b) => !b.retired) }))
+    .filter((p) => !p.excluded)
+    .map((p) => ({
+      ...p,
+      bullets: p.bullets.filter((b) => !b.retired && !b.text.includes("TODO")),
+    }))
     .filter((p) => p.bullets.length > 0);
+}
+
+/** A summary is a choice of projects too. All its supporting bullets must be eligible. */
+export function availableSummaries(
+  root: string,
+  track: string,
+  eligible: LibraryProject[],
+): ApprovedSummary[] {
+  const keys = new Set(eligible.flatMap((p) => p.bullets.map((b) => p.id + ":" + b.id)));
+  return loadSummaries(root, track).filter((s) => s.backedBy.every((k) => keys.has(k)));
 }
 
 function loadLibraryFrom(raw: string): LibraryProject[] {

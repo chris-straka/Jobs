@@ -3,6 +3,7 @@ import {
   CaptureResponse,
   JobReadResponse,
   EditResponse,
+  PrepResponse,
   RewordResponse,
   SavedResponse,
   type Track,
@@ -566,7 +567,7 @@ async function showSpots(folder: string): Promise<void> {
       ? `“${spot.quote}”`
       : spot.proof
         ? "Backs up your summary"
-        : "Nothing in the posting asks for this";
+        : "No matching quote saved";
     button.setAttribute("aria-label", `Change: ${spot.text} (${why})`);
     const tell = (): void => {
       if (!el("editor").hidden) return;
@@ -732,7 +733,7 @@ function openEditor(
   const options = isSummary
     ? edit.summaries.map((s) => ({ ...s, name: "" }))
     : edit.bullets.slice(0, 5);
-  if (options.length > 0) {
+  if (options.length > 0 && !spot.proof) {
     ask("Swap", () => {
       list.replaceChildren(
         ...options.map((o) => choice(o.text, o.name, () => void change({ to: o.to }))),
@@ -760,7 +761,11 @@ async function loadSaved(folder: string): Promise<boolean> {
     const img = new Image();
     img.alt = "Your resume for this job";
     img.src = URL.createObjectURL(await picture.blob());
-    await img.decode();
+    try {
+      await img.decode();
+    } finally {
+      URL.revokeObjectURL(img.src);
+    }
     const link = el("resume") as HTMLAnchorElement;
     link.href = `${serverBase()}/api/saved/resume.pdf${query}`;
     link.replaceChildren(img);
@@ -768,6 +773,48 @@ async function loadSaved(folder: string): Promise<boolean> {
     return true;
   } catch {
     return false; // older or stopped server: the saved line alone still stands
+  }
+}
+
+/** Only the small set of blocks written by ja. Posting text never becomes HTML. */
+async function openPrep(folder: string): Promise<void> {
+  const dialog = el("prep") as HTMLDialogElement;
+  const article = el("prep-body");
+  article.textContent = "Loading interview prep…";
+  dialog.showModal();
+  const run = new AbortController();
+  dialog.onclose = () => run.abort();
+  el("prep-close").onclick = () => dialog.close();
+  try {
+    const res = await fetch(`${serverBase()}/api/saved/prep?folder=${encodeURIComponent(folder)}`, {
+      signal: AbortSignal.any([run.signal, AbortSignal.timeout(5000)]),
+    });
+    if (!res.ok) throw new Error();
+    const { guide } = PrepResponse.parse(await res.json());
+    if (run.signal.aborted) return;
+    const blocks = document.createDocumentFragment();
+    for (const line of guide.split("\n")) {
+      if (!line.trim()) continue;
+      const prefix = /^(#{1,3}|>) /.exec(line)?.[1];
+      const node = document.createElement(
+        !prefix ? "p" : prefix === ">" ? "blockquote" : "h" + prefix.length,
+      );
+      const text = prefix ? line.slice(prefix.length + 1) : line;
+      node.textContent = text.replace(/\\(.)/g, "$1");
+      if (text.startsWith("**Practice** ")) {
+        node.className = "practice";
+        const label = document.createElement("strong");
+        label.textContent = "Practice";
+        node.replaceChildren(label, " " + node.textContent!.slice("**Practice** ".length));
+      }
+      blocks.append(node);
+    }
+    article.replaceChildren(blocks);
+    article.scrollTop = 0;
+  } catch {
+    if (!run.signal.aborted)
+      article.textContent =
+        "The guide is unavailable. Your résumé is still saved. Rebuilding it will refresh the guide.";
   }
 }
 
@@ -783,8 +830,21 @@ async function showSaved(
   el("result-title").textContent = view.title;
   el("result").classList.toggle("fail", failed);
   el("result").classList.toggle("applied", view.applied === true);
-  el("build-line").hidden = !failed;
-  el("build-line").textContent = "Build failed";
+  el("build-line").hidden = loaded;
+  el("build-line").textContent = failed ? "Build failed" : "The résumé preview couldn’t load.";
+  const retry = el("retry-preview") as HTMLButtonElement;
+  retry.hidden = failed || loaded;
+  retry.onclick = async () => {
+    retry.disabled = true;
+    try {
+      await ensureServer();
+      await showSaved(folder, view);
+    } finally {
+      retry.disabled = false;
+    }
+  };
+  el("prep-open").hidden = !loaded;
+  el("prep-open").onclick = () => void openPrep(folder);
   el("build-output").hidden = !failed;
   el("build-output").textContent = (view.buildError ?? "").split("\n").slice(0, 8).join("\n");
   el("result-body").hidden = !loaded;
@@ -1159,7 +1219,7 @@ function initFrame(): void {
   el("close").addEventListener("click", () => tellPage({ jat: "close" }));
   document.addEventListener("keydown", (ev) => {
     // Mid-save, Escape would hide a run that can't be seen again.
-    if (ev.key !== "Escape" || saving) return;
+    if (ev.key !== "Escape" || saving || (el("prep") as HTMLDialogElement).open) return;
     if (el("editor").hidden) tellPage({ jat: "close" });
     else closeEditor();
   });

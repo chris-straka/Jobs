@@ -4,6 +4,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { EditResponse, SavedResponse } from "@jat/shared";
+import { setProjectExcluded, writePrep } from "@jat/core";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
 
@@ -64,16 +65,25 @@ describe("capture end to end", () => {
       path.join(tmp, "content", "summaries.yml"),
       `summaries:
   - { id: other, track: swe, text: "Not this one." }
-  - { id: data, track: swe, text: "Engineer who proves it in {skills}.", skills: [SQL], backed_by: ["dbmodel:sql"] }
+  - { id: data, track: swe, text: "Engineer who proves it in {skills}.", skills: [SQL], backed_by: ["dbmodel:normalize"] }
+  - { id: excluded, track: swe, text: "Should never appear.", backed_by: ["hci:prototypes"] }
 `,
     );
+    setProjectExcluded(tmp, "hci", true);
     const telemetry = ["arch", "api-relay", "ai-pipeline", "ci", "terraform", "observability"];
     const canned = {
       summary: "data",
       bullets: [
         { project: "telemetry", id: "nope" },
         { project: "nope", id: "arch" },
-        { project: "telemetry", id: "arch", quote: "backend engineer" },
+        { project: "hci", id: "prototypes", question: "Excluded question?" },
+        {
+          project: "telemetry",
+          id: "arch",
+          quote: "backend engineer",
+          question: "How do retries work?",
+          drill: "Trace a retry.",
+        },
         { project: "telemetry", id: "api-relay", quote: "Five days in a castle" },
         ...telemetry.map((id) => ({ project: "telemetry", id })),
         ...["mtls", "outbox", "dlq", "tracing"].map((id) => ({ project: "telemetry", id })),
@@ -126,8 +136,10 @@ describe("capture end to end", () => {
       expect(typ).toContain('skills: ("Kafka, SQL, ');
       expect(typ).not.toContain("nope");
       expect(typ).not.toContain("Invented");
-      // The bullet behind the summary leads; what ranked last was cut.
-      expect(typ.indexOf('"dbmodel"')).toBeLessThan(typ.indexOf('"telemetry"'));
+      // Summary proof has a place on the page, without displacing the best match.
+      expect(typ).toContain('"normalize"');
+      expect(typ.indexOf('"telemetry"')).toBeLessThan(typ.indexOf('"dbmodel"'));
+      expect(typ).not.toContain('"hci"');
       expect(typ).toContain('"arch"');
       expect(typ).not.toContain('"tracing"');
       // The form shows both; no web page may read them.
@@ -137,7 +149,24 @@ describe("capture end to end", () => {
       expect(shown.headers.get("access-control-allow-origin")).toBeNull();
       expect(((await shown.json()) as SavedResponse).resume).toBe(true);
       // Only words the posting really has are given as the reason.
-      const { spots } = (await (await saved("/edit")).json()) as EditResponse;
+      const { spots, summaries, bullets } = (await (await saved("/edit")).json()) as EditResponse;
+      expect(summaries.some((s) => s.to === "excluded")).toBe(false);
+      expect(bullets.some((b) => b.to.startsWith("hci:"))).toBe(false);
+      expect(spots.find((s) => s.part === "dbmodel:normalize")?.proof).toBe(true);
+      const prep = await saved("/prep");
+      expect(prep.headers.get("access-control-allow-origin")).toBeNull();
+      const { guide } = (await prep.json()) as { guide: string };
+      expect(guide).toContain("How do retries work?");
+      expect(guide).toContain("Trace a retry.");
+      expect(guide).not.toContain("Excluded question?");
+      expect(guide).not.toContain("Five days in a castle");
+      expect(guide.match(/^### /gm)?.length).toBe(spots.length - 1);
+      expect((await saved("/prep", "applications/.")).status).toBe(400);
+      const personal = path.join(tmp, body.folder, "interview-prep.md");
+      await writeFile(personal, "My own notes");
+      expect(() => writePrep(tmp, body.folder)).toThrow();
+      expect((await saved("/prep")).status).toBe(404);
+      expect(await readFile(personal, "utf8")).toBe("My own notes");
       const why = (id: string) => spots.find((s) => s.part === `telemetry:${id}`)?.quote;
       expect(why("arch")).toBe("backend engineer");
       expect(why("api-relay")).toBeUndefined();

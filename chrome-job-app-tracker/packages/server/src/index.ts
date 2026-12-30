@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import http from "node:http";
-import path from "node:path";
 import {
   CancelRequest,
   CancelResponse,
@@ -34,6 +33,7 @@ import {
   resumePicture,
   setApplicationStatus,
   writeFalsePositives,
+  readPrep,
 } from "@jat/core";
 import type { BuildReport } from "@jat/core";
 import { autoDraftEnabled } from "./draft.js";
@@ -153,7 +153,7 @@ function isLocal(req: http.IncomingMessage): boolean {
 function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerResponse): void {
   const url = new URL(req.url ?? "", "http://127.0.0.1");
   const folder = StatusRequest.shape.folder.safeParse(url.searchParams.get("folder"));
-  if (!isLocal(req) || !folder.success || folder.data.endsWith("/..")) {
+  if (!isLocal(req) || !folder.success) {
     json(res, 400, { error: "invalid folder" });
     return;
   }
@@ -163,6 +163,12 @@ function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerRes
       resume: pdf !== null,
     };
     sendPrivate(res, "application/json", JSON.stringify(saved));
+  } else if (pdf && url.pathname === "/api/saved/prep") {
+    try {
+      sendPrivate(res, "application/json", JSON.stringify({ guide: readPrep(root, folder.data) }));
+    } catch {
+      json(res, 404, { error: "No interview guide for this application." });
+    }
   } else if (pdf && url.pathname === "/api/saved/edit") {
     try {
       sendPrivate(res, "application/json", JSON.stringify(editOptions(root, folder.data)));

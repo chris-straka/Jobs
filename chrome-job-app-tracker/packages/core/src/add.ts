@@ -10,6 +10,7 @@ import {
 import path from "node:path";
 import { appFolder, canonicalPostingUrl } from "@jat/shared";
 import { CSV_HEADER, formatRow, parseCsv, type AppRow } from "./csv.js";
+import { exclusions } from "./library.js";
 
 /**
  * A save targeting an existing folder (same date/company/role slug).
@@ -39,8 +40,13 @@ function localDate(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function resumeTyp(track: string, region: string): string {
-  return `#import "../../templates/lib.typ": resume\n\n#resume(\n  track: "${track}",\n  region: "${region}",\n)\n`;
+function resumeTyp(root: string, track: string, region: string): string {
+  // Capture the setting once for a starter made without model tailoring.
+  const excluded = [...exclusions(root)];
+  const filtered = excluded.length
+    ? `  projects: yaml("../../content/defaults.yml").at("${track}", default: ()).filter(p => not (${excluded.map((id) => JSON.stringify(id)).join(", ")},).contains(p.id)),\n`
+    : "";
+  return `#import "../../templates/lib.typ": resume\n\n#resume(\n  track: "${track}",\n  region: "${region}",\n${filtered})\n`;
 }
 
 function jobMd(
@@ -86,9 +92,10 @@ export function addApplication(
   const folder = `applications/${appFolder(date, company, role)}`;
   const dir = path.join(root, folder);
   if (existsSync(dir)) throw new DuplicateApplication(folder);
+  const starter = resumeTyp(root, track, region);
   mkdirSync(dir, { recursive: true });
 
-  writeFileSync(path.join(dir, "resume.typ"), resumeTyp(track, region));
+  writeFileSync(path.join(dir, "resume.typ"), starter);
   writeFileSync(
     path.join(dir, "job.md"),
     jobMd({ company, role, track, region, url }, date, description),

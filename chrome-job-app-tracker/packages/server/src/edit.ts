@@ -6,7 +6,7 @@ import {
   loadApplicantFacts,
   inUse,
   loadLibrary,
-  loadSummaries,
+  availableSummaries,
   readApplicationStatus,
   readSavedDescription,
   resumeSpots,
@@ -86,6 +86,8 @@ function readRanked(root: string, folder: string, library: LibraryProject[]): Ra
     asked: kept.asked ?? [],
     bullets: knownBullets(kept.bullets, inUse(library)),
     quotes: kept.quotes ?? {},
+    questions: kept.questions,
+    drills: kept.drills,
   };
 }
 
@@ -97,7 +99,7 @@ const refOf = (key: string): BulletRef => {
 export function editOptions(root: string, folder: string): EditResponse {
   const { typ, choice } = open(root, folder);
   const library = loadLibrary(root);
-  const summaries = loadSummaries(root, choice.track);
+  const summaries = availableSummaries(root, choice.track, inUse(library));
   const ranked = readRanked(root, folder, library);
   const wording = (s: ApprovedSummary): string =>
     summaryFor(s, ranked.asked, [...choice.bullets, ...s.backedBy.map(refOf)], library);
@@ -144,8 +146,10 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
   let undoLibrary: (() => void) | undefined;
   try {
     let pick: Choice = choice;
-    const summaries = loadSummaries(root, choice.track);
-    const ranked = readRanked(root, folder, loadLibrary(root));
+    const current = loadLibrary(root);
+    const eligible = inUse(current);
+    const summaries = availableSummaries(root, choice.track, eligible);
+    const ranked = readRanked(root, folder, current);
     const wording = (s: ApprovedSummary, on: BulletRef[]): string =>
       summaryFor(s, ranked.asked, on, loadLibrary(root));
     // Follows the bullets unless the applicant worded it.
@@ -155,15 +159,22 @@ export async function changeResume(root: string, change: ChangeRequest): Promise
       approved = text ? undefined : summaries.find((s) => s.id === to);
       if (!text && !approved) throw new Error("That summary isn't one of yours.");
       proof = approved?.backedBy ?? [];
-      const added = knownBullets(proof.map(refOf), loadLibrary(root)).filter(
+      const added = knownBullets(proof.map(refOf), eligible).filter(
         (b) => !choice.bullets.some((x) => keyOf(x) === keyOf(b)),
       );
-      pick = { ...choice, summary: text ?? choice.summary, bullets: [...added, ...choice.bullets] };
+      pick = {
+        ...choice,
+        skills: approved?.displaySkills ?? choice.skills,
+        summary: text ?? choice.summary,
+        bullets: [...choice.bullets, ...added],
+      };
     } else if (text) {
       undoLibrary = rewordBullet(root, project, id, text);
     } else {
-      const [bullet] = knownBullets([refOf(to ?? "")], loadLibrary(root));
-      if (!bullet) throw new Error("That bullet isn't in your library.");
+      const [bullet] = knownBullets([refOf(to ?? "")], eligible);
+      if (!bullet) throw new Error("That bullet is excluded or unavailable.");
+      if (approved?.backedBy.includes(part))
+        throw new Error("Change the summary before removing its supporting bullet.");
       pick = { ...choice, bullets: choice.bullets.with(at, bullet) };
     }
     const library = loadLibrary(root);

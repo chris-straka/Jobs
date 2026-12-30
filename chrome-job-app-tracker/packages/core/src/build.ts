@@ -7,6 +7,7 @@ import yaml from "js-yaml";
 import { z } from "zod";
 import { personalDetail } from "./personal.js";
 import { SHARED_RESUME } from "./share.js";
+import { writePrep } from "./prep.js";
 
 /** The file that gets sent. */
 export const RESUME_PDF = "chris-straka-resume.pdf";
@@ -169,6 +170,15 @@ export function buildResumes(
       else renameSync(sharedCandidate, shared);
       renameSync(candidate, t.out);
       lines.push(`  ok       ${path.relative(root, t.out)}`);
+      const folder = path.relative(root, dir);
+      if (folder.startsWith("applications/") && existsSync(path.join(dir, "job.md"))) {
+        // An unavailable guide must never roll back a good save or PDF.
+        try {
+          lines.push("  prep     " + path.relative(root, writePrep(root, folder)));
+        } catch (err) {
+          lines.push("  WARNING  Interview guide unchanged. " + String(err));
+        }
+      }
       // The resume itself is fine to send; only the family page goes without.
       if (detail) lines.push(`  PRIVATE  progress page won't show this resume: ${detail}`);
     } catch (err) {

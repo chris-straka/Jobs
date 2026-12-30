@@ -6,6 +6,8 @@ export interface LibraryBullet {
 }
 
 export interface LibraryProject {
+  /** Omitted from new choices only. */
+  excluded?: boolean;
   id: string;
   name: string;
   /** As printed beside the name, such as "Python, FastAPI". */

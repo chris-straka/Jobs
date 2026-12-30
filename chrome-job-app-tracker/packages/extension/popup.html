@@ -674,6 +674,77 @@
         display: flex;
         gap: 8px;
       }
+      #prep {
+        width: 100%;
+        height: 100%;
+        max-width: 100%;
+        max-height: 100%;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      #prep[open] {
+        display: flex;
+        flex-direction: column;
+      }
+      #prep > header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--border);
+      }
+      #prep-close,
+      #prep-open {
+        width: auto;
+      }
+      #prep-body {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 22px clamp(18px, 6vw, 62px) 36px;
+        font-size: 15px;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+      }
+      #prep-body h1 {
+        font-size: 1.35em;
+        margin: 0 0 12px;
+      }
+      #prep-body h2 {
+        font-size: 1.2em;
+        margin: 30px 0 4px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+      }
+      #prep-body h3 {
+        font-size: 1.05em;
+        margin: 20px 0 8px;
+      }
+      #prep-body p {
+        margin: 6px 0;
+      }
+      #prep-body h2 + p,
+      #prep-body blockquote {
+        font-size: 0.94em;
+        color: var(--muted);
+      }
+      #prep-body blockquote {
+        margin: 10px 0;
+        padding-left: 12px;
+        border-left: 3px solid var(--accent);
+      }
+      #prep-body .practice {
+        background: var(--panel);
+        padding: 12px 15px;
+        border-radius: 10px;
+      }
+      #prep-body .practice strong {
+        display: block;
+        font-size: 0.9em;
+        color: var(--warn);
+      }
 
       /* LinkedIn only: what the declutter hides. */
       #li-clean {
@@ -903,11 +974,13 @@
           </div>
           <p id="result-title"></p>
           <div id="result-actions">
+            <button id="prep-open" type="button" hidden>Interview prep</button>
             <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
           </div>
         </div>
         <p id="build-line"></p>
         <pre id="build-output" hidden></pre>
+        <button id="retry-preview" type="button" hidden>Retry preview</button>
         <div id="result-body" hidden>
           <div id="sheet">
             <div id="page">
@@ -918,6 +991,13 @@
           </div>
         </div>
       </div>
+      <dialog id="prep" aria-labelledby="prep-title">
+        <header>
+          <strong id="prep-title">Interview prep</strong>
+          <button id="prep-close" type="button" autofocus>Back to résumé</button>
+        </header>
+        <article id="prep-body" tabindex="0" aria-live="polite"></article>
+      </dialog>
       <div id="progress" hidden><i></i></div>
       <div id="status" role="status"></div>
       <details id="li-clean" hidden>

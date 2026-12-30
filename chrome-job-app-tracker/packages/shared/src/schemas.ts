@@ -66,12 +66,12 @@ export type AppStatus = z.infer<typeof AppStatus>;
 
 /** Repo-relative folder; the pattern blocks path traversal. */
 export const StatusRequest = z.object({
-  folder: z.string().regex(/^applications\/[A-Za-z0-9_.-]+$/),
+  folder: z.string().regex(/^applications\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/),
   status: AppStatus,
 });
 export type StatusRequest = z.infer<typeof StatusRequest>;
 
-/** One heading of notes.md and the markdown under it. */
+export const PrepResponse = z.object({ guide: z.string().min(1) });
 
 /** What a saved application has to show. */
 export const SavedResponse = z.object({
