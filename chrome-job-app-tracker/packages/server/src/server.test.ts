@@ -7,6 +7,7 @@ import type { EditResponse, SavedResponse } from "@jat/shared";
 import { setProjectExcluded, writePrep } from "@jat/core";
 import { changeResume, rewordOptions } from "./edit.js";
 import { distinctFirst, draftCandidates, selectEvidence } from "./evidence.js";
+import { eligibleMatch, includeMatch, quoteVerifier } from "./projects.js";
 import { repoRoot } from "./repo.js";
 import { startServer } from "./index.js";
 import {
@@ -151,6 +152,56 @@ describe("capture end to end", () => {
     ).toEqual([b, d]);
   });
 
+  it("can replace an initial project with an approved business match while preserving summary proof", () => {
+    const library = ["billing", "other", "extra", "dispatch"].map((id) => ({
+      id,
+      name: id,
+      overview: "intro",
+      bullets: ["intro", "detail"].map((id) => ({ id, text: id })),
+    }));
+    const proof = [{ project: "billing", id: "detail" }];
+    const draft = rankByImpact(
+      [
+        { project: "other", id: "intro" },
+        { project: "extra", id: "intro" },
+      ],
+      proof,
+      library,
+    );
+    const raw = {
+      project: "dispatch",
+      id: "dispatch:detail",
+      business: "We deliver parcels",
+      quote: "Automate route planning.",
+      why: "Routing deliveries.",
+    };
+    const match = eligibleMatch(raw, library);
+    expect(match?.id).toBe("detail");
+    const compared = includeMatch(draft, proof, match, library);
+    expect(compared).toEqual([
+      { project: "other", id: "intro" },
+      { project: "billing", id: "intro" },
+      ...proof,
+      { project: "dispatch", id: "intro" },
+    ]);
+    expect(selectEvidence(compared, proof, library, undefined).ranked).toEqual(compared);
+    const reviewed = selectEvidence(compared, proof, library, [
+      { project: "dispatch", groups: [{ ids: ["intro"] }, { ids: ["detail"] }] },
+    ]);
+    expect(reviewed.ranked.at(-1)).toEqual({ project: "dispatch", id: "detail" });
+    expect(eligibleMatch({ ...raw, id: "unknown" }, library)?.id).toBe("intro");
+    expect(eligibleMatch({ ...raw, id: "[detail]" }, library)).toEqual(match);
+    expect(eligibleMatch({ ...raw, project: "unknown" }, library)).toBeUndefined();
+    expect(includeMatch(compared, proof, match, library)).toEqual(compared);
+    expect(includeMatch(draft, proof, undefined, library)).toEqual(draft);
+    const changed = library.slice(0, 3);
+    expect(eligibleMatch(raw, changed)).toBeUndefined();
+    expect(includeMatch(draft, proof, match, changed)).toEqual(draft);
+    const verify = quoteVerifier("Maintain C# services and document APIs.");
+    expect(verify("C++ services")).toBe("");
+    expect(verify("C# services")).toBe("C# services");
+  });
+
   it("uses one approved result per question without dropping proof or claiming test authorship", () => {
     const ref = (id: string) => ({ project: "a", id });
     const library = [
@@ -287,7 +338,15 @@ describe("capture end to end", () => {
         requests.push(String((init as RequestInit).body));
         const request = requests.at(-1)!;
         const reply = structuredClone(canned);
-        if (
+        if (request.includes("Read a job posting before seeing")) {
+          Object.assign(reply, {
+            business: "We provide settlement services",
+            duty: "Reconcile database records",
+            example: "Compare incoming settlement files.",
+          });
+        } else if (request.includes("Identify the closest operational analogue")) {
+          Object.assign(reply, { project: "dbmodel", id: "normalize", why: "Relational model." });
+        } else if (
           request.includes("Compare evidence for the selected projects") &&
           request.includes("Reconcile database records")
         ) {
@@ -362,10 +421,13 @@ describe("capture end to end", () => {
       expect(typ).not.toContain('"tracing"');
       // A rewrite sees the same checklist and only facts relevant to the selection.
       const review = await readFile(path.join(tmp, "templates", "resume-checklist.md"), "utf8");
-      expect(requests[0]).toContain(review.split("\n")[0]);
+      expect(requests[1]).toContain(review.split("\n")[0]);
       expect(requests[0]).toContain("Backend Engineer");
-      expect(requests[0]).toContain("projectOrder");
-      expect(requests[0]).toContain("[arch] (overview)");
+      expect(requests[0]).toContain("EMPLOYER: Acme");
+      expect(requests[0]).not.toContain("LIBRARY:");
+      expect(requests[1]).not.toContain("closest operational analogue for the duty");
+      expect(requests[1]).toContain("projectOrder");
+      expect(requests[1]).toContain("[arch] (overview)");
       expect(typ).toContain('"api-relay"');
       expect(typ).toContain('"outbox"');
       expect(typ).toContain('"arch", "api-relay", "outbox"');
@@ -422,7 +484,9 @@ describe("capture end to end", () => {
           role: "Data Reliability Engineer",
           track: "swe",
           region: "uk",
-          description: "Reconcile database records and recover unsent alerts after a crash. " + JD,
+          description:
+            "We provide settlement services. Reconcile database records and recover unsent alerts after a crash. " +
+            JD,
         }),
       });
       expect(other.status).toBe(200);
@@ -434,7 +498,13 @@ describe("capture end to end", () => {
       // A better alternative can be absent from the original shortlist.
       expect(secondTyp).toContain('"arch", "outbox", "api-relay", "head-of-line"');
       expect(secondTyp).not.toContain('"dlq"');
-      const { quotes } = JSON.parse(await readFile(path.join(tmp, second, "ranked.json"), "utf8"));
+      const { quotes, draftSelection } = JSON.parse(
+        await readFile(path.join(tmp, second, "ranked.json"), "utf8"),
+      );
+      expect(draftSelection.project).toBe("dbmodel");
+      expect(draftSelection.quote).toBe("Reconcile database records");
+      expect(requests.some((r) => r.includes("identified dbmodel as the closest"))).toBe(true);
+      expect(secondTyp).not.toContain("settlement files");
       expect(quotes["telemetry:head-of-line"]).toBe("Kafka event streaming");
       expect(quotes["telemetry:arch"]).toBe("backend engineer");
       expect(quotes["telemetry:api-relay"]).toBeUndefined();

@@ -56,10 +56,26 @@ has questions, evidence from the page, short practice exercises and any
 matching quotes from the posting. **Back to résumé** returns to the same
 preview. Missing quotes mean the tracker has no verified excerpt to show.
 
-When you choose **Save**, the model compares the eligible projects against the
-posting's main responsibilities and required skills. It returns an ordered list
-of project IDs, strongest match first. A long list of bullets or a project
-required by the summary cannot by itself move a project up the page.
+When you choose **Save**, the tracker uses the employer, role and posting to
+identify what the company does, who uses the work and which business processes
+the job supports. It compares those needs with what each project actually does.
+For example, a project that plans deliveries can show relevant experience for a
+distribution company hiring someone to automate dispatch, even when the
+posting never names the project's tools. A shared industry label alone is
+weak evidence. If the posting gives little business context, the tracker
+relies on the stated duties and skills. It does no external company lookup.
+
+Before choosing a summary, the tracker reads the posting on its own. It checks
+that descriptions of both the business and a central duty occur in the posting.
+It uses a hypothetical example of that work to compare all eligible projects,
+independently of the summary and any prior shortlist. The example never
+appears in the résumé or its hover quotes. Each of these two optional requests
+has an 18-second timeout. If either fails, ordinary tailoring continues.
+
+The main draft ranks projects for the job with that recommendation in view.
+If it misses the recommended project, the server can add it or replace the
+last optional project on a full shortlist. It checks project and bullet IDs
+against the eligible library and preserves the selected summary's proof.
 
 The model then ranks approved bullets within each selected project.
 Each project opens with a plain explanation of what it
@@ -69,7 +85,7 @@ it even if the model leaves it out. Without an eligible overview, the model
 chooses an introduction from the available bullets.
 
 The initial shortlist gives the introduction rank 0 and ranks supporting
-results by impact for this posting. A short second request compares all
+results by impact for this posting. A final request compares all
 eligible bullets in the selected projects, including those the shortlist
 missed. It groups alternatives by the hiring question each answers. The
 server keeps the strongest result in each group and skips extra details
@@ -77,7 +93,7 @@ already covered by the introduction or required summary evidence. A monitoring
 project might lead with outage recovery for an operations role and diagnosis
 validation for an AI role after the same introduction.
 
-Both requests check the wording against the applicant's facts. For explicit
+The requests check the wording against the applicant's facts. For explicit
 restrictions on writing code or tests or running experiments, the server also
 filters common direct claims from new drafts and swap options. Existing pages
 remain readable. A promoted result can supply a missing quote if the excerpt
@@ -91,7 +107,10 @@ fits each project's opening and strongest result in relevance order before
 using spare space for additional distinct results.
 
 The application's private `ranked.json` stores `projectOrder` separately from
-the ranked bullets. Older drafts use their printed project order.
+the ranked bullets. When available, `draftSelection` records the initial
+business excerpt, duty, closest project and brief model assessment. That
+assessment is never printed as a résumé claim and stays as originally
+recorded when you edit the page. Older drafts use their printed project order.
 Reopening, rebuilding and marking applied preserve the printed order.
 Rewording also keeps that order. You can reword a project's introduction
 and swap its supporting bullets. Swaps use this posting's saved ranks.
@@ -267,7 +286,7 @@ ja share                   # update by hand; add/status/extension do it already
 
 The model is DeepSeek, reached through ccez-words on this Mac, which adds the
 key: the Command Code plan's first, then DeepSeek's own. This app never holds
-either. A save sends the posting, the bullet library, the approved summaries, the
+either. A save sends the employer, role, posting, bullet library, approved summaries, the
 skills list, education, the invariants, and `tailoring.md`;
 opening the form sends the posting, the page's title and its address.
 Contact details are never sent.

@@ -420,7 +420,7 @@ export function startServer(
           setStage(clientId, "scaffold");
           const { folder } = addApplication(root, parsed.data);
           try {
-            const { track, region, role, description } = parsed.data;
+            const { track, region, company, role, description } = parsed.data;
             let build: BuildReport;
             if (autoDraftEnabled() && modelConfigFromEnv()) {
               setStage(clientId, "model");
@@ -429,7 +429,7 @@ export function startServer(
               if (clientId) runs.set(clientId, run);
               try {
                 const made = await tailorResume(
-                  { root, folder, track, region, role, description },
+                  { root, folder, track, region, company, role, description },
                   { signal: run.signal },
                 );
                 build = made.build;
