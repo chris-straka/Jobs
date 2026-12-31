@@ -23,6 +23,7 @@ import {
   parseLinkedInCleanSettings,
   type LinkedInCleanSettings,
 } from "./linkedin-clean.js";
+import { createWorkbench } from "./workbench.js";
 
 const DEFAULT_SERVER = "http://127.0.0.1:8765";
 
@@ -552,11 +553,40 @@ async function prefill(): Promise<void> {
   }
 }
 
+/** @throws with the server's reason when the change can't be made */
+async function changeResume(
+  folder: string,
+  change: { part: string; to?: string; text?: string },
+): Promise<void> {
+  el("result-body").classList.add("busy");
+  try {
+    const res = await fetch(`${serverBase()}/api/change`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ folder, ...change }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok)
+      throw new Error(((await res.json()) as { error?: string }).error ?? "That didn't work.");
+    await loadSaved(folder);
+  } finally {
+    el("result-body").classList.remove("busy");
+  }
+}
+
+let savedFolder = "";
+const workbench = createWorkbench({
+  base: serverBase,
+  changeResume: (change) => changeResume(savedFolder, change),
+  closeEditor,
+});
+
 /** Makes the summary and each bullet on the resume's picture clickable. */
 async function showSpots(folder: string): Promise<void> {
   const page = el("page");
   page.querySelectorAll(".spot").forEach((s) => s.remove());
   closeEditor();
+  workbench.setParts(new Map());
   let edit: EditResponse;
   try {
     const res = await fetch(`${serverBase()}/api/saved/edit?folder=${encodeURIComponent(folder)}`, {
@@ -567,6 +597,7 @@ async function showSpots(folder: string): Promise<void> {
   } catch {
     return;
   }
+  workbench.setParts(new Map(edit.spots.map((s) => [s.part, s.text])));
   for (const spot of edit.spots) {
     const button = document.createElement("button");
     button.type = "button";
@@ -670,21 +701,15 @@ function openEditor(
       body: JSON.stringify({ folder, part: spot.part, ...body }),
       signal,
     });
-  const change = async (body: object): Promise<void> => {
+  const change = async (body: { to?: string; text?: string }): Promise<void> => {
     problem.textContent = "";
-    el("result-body").classList.add("busy");
     try {
-      const res = await post("/api/change", body, AbortSignal.timeout(30000));
-      if (!res.ok) {
-        problem.textContent =
-          ((await res.json()) as { error?: string }).error ?? "That didn't work.";
-        return;
-      }
-      await loadSaved(folder);
-    } catch {
-      problem.textContent = "The server didn't answer. Try again.";
-    } finally {
-      el("result-body").classList.remove("busy");
+      await changeResume(folder, { part: spot.part, ...body });
+    } catch (err) {
+      problem.textContent =
+        err instanceof TypeError || (err instanceof Error && err.name === "TimeoutError")
+          ? "The server didn't answer. Try again."
+          : String(err instanceof Error ? err.message : err);
     }
   };
   save.addEventListener("click", () => void change({ text: box.value }));
@@ -777,7 +802,7 @@ async function loadSaved(folder: string): Promise<boolean> {
     const link = el("resume") as HTMLAnchorElement;
     link.href = `${serverBase()}/api/saved/resume.pdf${query}`;
     link.replaceChildren(img);
-    void showSpots(folder);
+    await showSpots(folder);
     return true;
   } catch {
     return false; // older or stopped server: the saved line alone still stands
@@ -833,6 +858,12 @@ async function showSaved(
 ): Promise<void> {
   const failed = view.buildError !== undefined;
   const loaded = !failed && (await loadSaved(folder));
+  if (loaded) {
+    savedFolder = folder;
+    void workbench.open(folder, view.applied === true);
+  }
+  el("tabs").hidden = !loaded;
+  el("tuck").hidden = !loaded || !framed;
   el("capture-form").hidden = true;
   el("empty-state").hidden = true;
   el("result-title").textContent = view.title;
@@ -1153,6 +1184,8 @@ async function markApplied(): Promise<void> {
   }
   show("Marking applied…");
   await ensureServer();
+  // The letter's last words, before it is locked.
+  await workbench.flush();
   let res: Response;
   try {
     res = await fetch(`${serverBase()}/api/resolve?url=${encodeURIComponent(tabUrl)}`);
@@ -1180,6 +1213,7 @@ async function markApplied(): Promise<void> {
   mark.textContent = "Marked applied ✓";
   mark.disabled = true;
   // Sent, so it stays as it is.
+  workbench.lock();
   closeEditor();
   document.querySelectorAll(".spot").forEach((s) => s.remove());
 }
@@ -1225,12 +1259,20 @@ async function keyFits(): Promise<boolean> {
 function initFrame(): void {
   document.documentElement.classList.add("framed");
   if (windowKey) document.documentElement.classList.add("standalone");
-  const dismiss = () => (windowKey ? window.close() : tellPage({ jat: "close" }));
-  el("close").addEventListener("click", dismiss);
+  const dismiss = async (): Promise<void> => {
+    await workbench.flush();
+    if (windowKey) window.close();
+    else tellPage({ jat: "close" });
+  };
+  el("close").addEventListener("click", () => void dismiss());
+  el("tuck").addEventListener("click", () => tellPage({ jat: "tuck" }));
   document.addEventListener("keydown", (ev) => {
     // Mid-save, Escape would hide a run that can't be seen again.
     if (ev.key !== "Escape" || saving || (el("prep") as HTMLDialogElement).open) return;
-    if (el("editor").hidden) dismiss();
+    // Leaving a box of words is not leaving the job.
+    const focus = document.activeElement;
+    if (focus instanceof HTMLElement && focus.closest("#letter, #chat")) focus.blur();
+    else if (el("editor").hidden) void dismiss();
     else closeEditor();
   });
 }
@@ -1261,6 +1303,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function init(): void {
   if (framed || windowKey) initFrame();
+  workbench.init();
   let pasteTimer: number | undefined;
   el("description").addEventListener("input", () => {
     modelRead = false;

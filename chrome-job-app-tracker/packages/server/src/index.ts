@@ -1,14 +1,17 @@
 import { readFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import http from "node:http";
+import path from "node:path";
 import {
   CancelRequest,
   CancelResponse,
   CaptureRequest,
   CaptureResponse,
   ChangeRequest,
+  ChatRequest,
   HealthResponse,
   JobReadRequest,
+  LetterRequest,
   ResolveResponse,
   RewordResponse,
   SavedResponse,
@@ -23,20 +26,24 @@ import {
   addApplication,
   buildResumes,
   findByUrl,
+  letterPdfPath,
   readApplicationStatus,
   parseFalsePositives,
   pushShare,
   readFalsePositives,
+  readLetter,
   readSavedDescription,
   removeApplication,
   resumePdfPath,
   resumePicture,
+  saveLetter,
   setApplicationStatus,
   writeFalsePositives,
   readPrep,
 } from "@jat/core";
 import type { BuildReport } from "@jat/core";
 import { autoDraftEnabled } from "./draft.js";
+import { chat, readChat } from "./chat.js";
 import { changeResume, editOptions, rewordOptions } from "./edit.js";
 import { modelConfigFromEnv } from "./model.js";
 import { readJob } from "./read.js";
@@ -49,7 +56,7 @@ const BODY_LIMIT = 2 * 1024 * 1024;
  * when their capture finishes; stale ones (crashed client) age out on read.
  */
 const progress = new Map<string, { stage: string; at: number }>();
-/** In-flight model runs by clientId, so POST /api/cancel can kill them. */
+/** In-flight model runs by clientId, or "turn:ai" for the chat, so POST /api/cancel can kill them. */
 const runs = new Map<string, AbortController>();
 const PROGRESS_TTL_MS = 10 * 60 * 1000;
 
@@ -135,9 +142,16 @@ function json(res: http.ServerResponse, status: number, value: unknown): void {
  * page may read them: no CORS header (the extension's host permission needs
  * none), and nothing for a name that merely points at this machine.
  */
-function sendPrivate(res: http.ServerResponse, type: string, body: string | Buffer): void {
+function sendPrivate(
+  res: http.ServerResponse,
+  type: string,
+  body: string | Buffer,
+  file?: string,
+): void {
   res.writeHead(200, {
     "content-type": type,
+    // The name an employer sees when it is saved from the viewer.
+    ...(file ? { "content-disposition": `inline; filename="${path.basename(file)}"` } : {}),
     "cache-control": "no-store",
     "cross-origin-resource-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -150,6 +164,17 @@ function isLocal(req: http.IncomingMessage): boolean {
   return /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? "");
 }
 
+function sendPicture(res: http.ServerResponse, pdf: string): void {
+  try {
+    sendPrivate(res, "image/png", resumePicture(pdf));
+  } catch (err) {
+    json(res, 500, { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/** These change or read private files, so only the extension may ask. */
+const EXTENSION_ONLY = ["/api/change", "/api/reword", "/api/letter", "/api/chat"];
+
 function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerResponse): void {
   const url = new URL(req.url ?? "", "http://127.0.0.1");
   const folder = StatusRequest.shape.folder.safeParse(url.searchParams.get("folder"));
@@ -158,11 +183,23 @@ function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerRes
     return;
   }
   const pdf = resumePdfPath(root, folder.data);
+  const letter = letterPdfPath(root, folder.data);
   if (url.pathname === "/api/saved") {
     const saved: SavedResponse = {
       resume: pdf !== null,
     };
     sendPrivate(res, "application/json", JSON.stringify(saved));
+  } else if (url.pathname === "/api/saved/letter" || url.pathname === "/api/saved/chat") {
+    try {
+      const read = url.pathname.endsWith("chat") ? readChat : readLetter;
+      sendPrivate(res, "application/json", JSON.stringify(read(root, folder.data)));
+    } catch (err) {
+      json(res, 409, { error: err instanceof Error ? err.message : String(err) });
+    }
+  } else if (letter && url.pathname === "/api/saved/letter.pdf") {
+    sendPrivate(res, "application/pdf", readFileSync(letter), letter);
+  } else if (letter && url.pathname === "/api/saved/letter.png") {
+    sendPicture(res, letter);
   } else if (pdf && url.pathname === "/api/saved/prep") {
     try {
       sendPrivate(res, "application/json", JSON.stringify({ guide: readPrep(root, folder.data) }));
@@ -176,13 +213,9 @@ function serveSaved(root: string, req: http.IncomingMessage, res: http.ServerRes
       json(res, 409, { error: err instanceof Error ? err.message : String(err) });
     }
   } else if (pdf && url.pathname === "/api/saved/resume.pdf") {
-    sendPrivate(res, "application/pdf", readFileSync(pdf));
+    sendPrivate(res, "application/pdf", readFileSync(pdf), pdf);
   } else if (pdf && url.pathname === "/api/saved/resume.png") {
-    try {
-      sendPrivate(res, "image/png", resumePicture(pdf));
-    } catch (err) {
-      json(res, 500, { error: err instanceof Error ? err.message : String(err) });
-    }
+    sendPicture(res, pdf);
   } else {
     json(res, 404, { error: "not found" });
   }
@@ -278,22 +311,41 @@ export function startServer(
         serveSaved(root, req, res);
         return;
       }
-      if (req.method === "POST" && (req.url === "/api/change" || req.url === "/api/reword")) {
-        // These change or read private files, so only the extension may ask.
+      if (req.method === "POST" && EXTENSION_ONLY.includes(req.url ?? "")) {
         if (!isLocal(req) || !req.headers.origin?.startsWith("chrome-extension://")) {
           json(res, 403, { error: "not allowed" });
           return;
         }
         try {
-          const change = ChangeRequest.parse(JSON.parse(await readBody(req)));
+          const body: unknown = JSON.parse(await readBody(req));
+          const gone = new AbortController();
+          res.on("close", () => gone.abort());
+          if (req.url === "/api/letter") {
+            const { folder, ...words } = LetterRequest.parse(body);
+            sendPrivate(res, "application/json", JSON.stringify(saveLetter(root, folder, words)));
+            return;
+          }
+          if (req.url === "/api/chat") {
+            const request = ChatRequest.parse(body);
+            // Bun doesn't say when a waiting client leaves, so Stop comes
+            // through POST /api/cancel, as it does for a capture.
+            const id = `${request.turn}:${request.ai}`;
+            runs.set(id, gone);
+            try {
+              const answer = await chat(root, request, gone.signal);
+              sendPrivate(res, "application/json", JSON.stringify(answer));
+            } finally {
+              runs.delete(id);
+            }
+            return;
+          }
+          const change = ChangeRequest.parse(body);
           if (req.url === "/api/change") {
             await changeResume(root, change);
             shareInBackground(root);
             sendPrivate(res, "application/json", "{}");
             return;
           }
-          const gone = new AbortController();
-          res.on("close", () => gone.abort());
           const options = await rewordOptions(root, change.folder, change.part, gone.signal);
           sendPrivate(res, "application/json", JSON.stringify(RewordResponse.parse({ options })));
         } catch (err) {

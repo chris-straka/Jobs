@@ -446,8 +446,16 @@
       .wide :is(#li-clean, footer, #host-hint, #copy-row) {
         display: none;
       }
-      .wide :is(#result, #result-body) {
+      .wide #result {
+        display: flex;
+        flex-direction: column;
         height: 100%;
+      }
+      .wide #result-body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
       }
       .wide #status {
         position: fixed;
@@ -465,26 +473,213 @@
         align-items: center;
         gap: 10px;
       }
-      /* In the paper's top margin, clear of the name. */
       .wide #result-head {
-        position: fixed;
-        top: 14px;
-        right: 14px;
-        z-index: 2;
+        flex: none;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
       }
       .wide #result:not(.applied) #result-title,
       .wide #tick {
         display: none;
       }
       .wide #result-title {
-        color: #1b7f4d;
+        flex: none;
+        order: 1;
+        color: var(--good);
       }
-      .wide #result-actions #close {
-        color: #3a4350;
-        background: #eef0f3;
+      .wide #result-actions {
+        order: 2;
       }
-      .wide #result-actions #close:hover {
-        background: #dfe3e8;
+      .wide #result-actions button {
+        width: auto;
+        white-space: nowrap;
+      }
+      .wide #result-actions :is(#close, #tuck) span {
+        display: none;
+      }
+      #tabs {
+        display: flex;
+        flex: 1;
+        gap: 4px;
+      }
+      #tabs button {
+        width: auto;
+        white-space: nowrap;
+        color: var(--muted);
+        background: none;
+      }
+      #tabs button[aria-selected="true"] {
+        color: var(--fg);
+        background: var(--panel);
+      }
+
+      #letter {
+        flex: 1;
+        min-height: 0;
+        padding: 14px;
+        overflow: auto;
+        scrollbar-width: thin;
+      }
+      #letter-edit label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+      }
+      #letter-to {
+        flex: 1;
+      }
+      :is(#letter-to, #letter-body, #chat-text) {
+        width: 100%;
+        padding: 9px 12px;
+        font: inherit;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--fg);
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+      :is(#letter-to, #letter-body, #chat-text):focus {
+        border-color: var(--accent);
+        outline: none;
+      }
+      #letter-body {
+        display: block;
+        min-height: 220px;
+        margin-top: 10px;
+        resize: none;
+        field-sizing: content;
+      }
+      #letter-note {
+        min-height: 1.45em;
+        margin: 8px 0;
+      }
+      .problem {
+        margin: 6px 0 0;
+        font-size: 12px;
+        color: var(--bad);
+      }
+      .problem:empty {
+        display: none;
+      }
+      #letter-page img {
+        display: block;
+        width: 100%;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+      }
+
+      #chat {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        max-height: 55%;
+        border-top: 1px solid var(--border);
+      }
+      #chat-log {
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+      }
+      .turn {
+        padding: 12px 14px;
+      }
+      .turn + .turn {
+        border-top: 1px solid var(--border);
+      }
+      .turn p {
+        margin: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .turn .asked {
+        margin-bottom: 8px;
+        font-weight: 600;
+      }
+      .answers {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 8px;
+      }
+      .answer {
+        min-width: 0;
+        padding: 10px 12px;
+        background: var(--panel);
+        border-radius: 10px;
+      }
+      .answer > b {
+        display: block;
+        margin-bottom: 3px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .thinking {
+        animation: pulse 1.1s ease-in-out infinite;
+      }
+      .edit {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--border);
+      }
+      .edit :is(del, ins) {
+        display: block;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        text-decoration: none;
+      }
+      .edit del {
+        margin-bottom: 6px;
+        color: var(--muted);
+        text-decoration: line-through;
+      }
+      .edit ins {
+        color: var(--good);
+      }
+      .edit button {
+        width: auto;
+        margin-top: 8px;
+        padding: 6px 12px;
+        background: var(--hover);
+      }
+      #chat-form {
+        flex: none;
+        padding: 10px 12px;
+      }
+      #chat-text {
+        display: block;
+        max-height: 140px;
+        resize: none;
+        field-sizing: content;
+      }
+      #chat-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      #chat-who {
+        display: flex;
+        flex: 1;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      #chat-row button {
+        width: auto;
+        padding: 6px 10px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      #chat-who button {
+        color: var(--muted);
+        background: none;
+        border: 1px solid var(--border);
+      }
+      #chat-who button[aria-pressed="true"] {
+        color: var(--fg);
+        background: var(--hover);
+        border-color: var(--accent);
       }
       #tick {
         display: grid;
@@ -537,7 +732,8 @@
         border-radius: 10px;
       }
       #sheet {
-        height: 100%;
+        flex: 1;
+        min-height: 0;
         overflow: auto;
         background: #fff;
         scrollbar-width: thin;
@@ -984,9 +1180,18 @@
             <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
           </div>
           <p id="result-title"></p>
+          <div id="tabs" role="tablist" hidden>
+            <button id="tab-resume" type="button" role="tab" aria-selected="true">Résumé</button>
+            <button id="tab-letter" type="button" role="tab" aria-selected="false">
+              Cover letter
+            </button>
+          </div>
           <div id="result-actions">
             <button id="prep-open" type="button" hidden>Interview prep</button>
             <button id="mark-applied" class="primary" type="button" disabled>Mark applied</button>
+            <button id="tuck" type="button" title="Hide, keeping your place" hidden>
+              <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg><span>Hide</span>
+            </button>
           </div>
         </div>
         <p id="build-line"></p>
@@ -1000,6 +1205,31 @@
               <div id="editor" hidden></div>
             </div>
           </div>
+          <div id="letter" hidden>
+            <div id="letter-edit">
+              <label>Dear <input id="letter-to" spellcheck="false" maxlength="120" /></label>
+              <textarea
+                id="letter-body"
+                aria-label="Letter"
+                maxlength="10000"
+                placeholder="Your letter. Leave a blank line between paragraphs. The letterhead, date and sign-off are added for you."
+              ></textarea>
+            </div>
+            <p id="letter-note" class="hint" role="status"></p>
+            <a id="letter-page" target="_blank" aria-label="Open the PDF" hidden></a>
+          </div>
+          <section id="chat" aria-label="Ask AI">
+            <div id="chat-log" aria-live="polite"></div>
+            <form id="chat-form">
+              <textarea id="chat-text" rows="1" aria-label="Message" maxlength="4000"></textarea>
+              <div id="chat-row">
+                <div id="chat-who" role="group" aria-label="Who answers"></div>
+                <button id="chat-fold" type="button" hidden>Hide chat</button>
+                <button id="chat-all" type="button">Ask all</button>
+                <button id="chat-ask" class="primary" type="submit">Ask</button>
+              </div>
+            </form>
+          </section>
         </div>
       </div>
       <dialog id="prep" aria-labelledby="prep-title">

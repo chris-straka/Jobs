@@ -64,7 +64,7 @@ export function isPageOverflow(report: BuildReport): boolean {
 }
 
 /** Report lines when the PDF at `out` is not a verified single page, else `null`. */
-function compileOnePage(
+export function compileOnePage(
   run: Runner,
   root: string,
   typ: string,

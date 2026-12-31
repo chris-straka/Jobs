@@ -1,11 +1,22 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { EditResponse, SavedResponse } from "@jat/shared";
-import { setProjectExcluded, writePrep } from "@jat/core";
-import { changeResume, rewordOptions } from "./edit.js";
+import {
+  inUse,
+  loadInvariants,
+  loadLibrary,
+  readLetter,
+  saveLetter,
+  setProjectExcluded,
+  writePrep,
+} from "@jat/core";
+import { chat, readChat } from "./chat.js";
+import { buildResumeTyp } from "./draft.js";
+import { changeResume, editOptions, rewordOptions } from "./edit.js";
 import { distinctEvidence, draftCandidates, selectEvidence } from "./evidence.js";
 import { eligibleMatch, includeMatch, quoteVerifier } from "./projects.js";
 import { repoRoot } from "./repo.js";
@@ -67,6 +78,105 @@ async function mkFixture(): Promise<string> {
   await cp(path.join(REAL_ROOT, "templates"), path.join(tmp, "templates"), { recursive: true });
   return tmp;
 }
+
+describe("cover letter and chat", () => {
+  const folder = "applications/2026-01-01_acme_developer";
+  const mkDraft = async (): Promise<string> => {
+    const tmp = await mkFixture();
+    const dir = path.join(tmp, folder);
+    await mkdir(dir, { recursive: true });
+    const head = `company: "Acme"\nrole: "Developer"\ntrack: swe\nregion: ca\nstatus: draft`;
+    await writeFile(path.join(dir, "job.md"), `---\n${head}\n---\n${JD}`);
+    const [project] = draftCandidates(inUse(loadLibrary(tmp)), loadInvariants(tmp));
+    const choice = { track: "swe", region: "ca", summary: "Developer.", fitOrder: [project.id] };
+    const bullets = [{ project: project.id, id: project.bullets[0].id }];
+    await writeFile(path.join(dir, "resume.typ"), buildResumeTyp({ ...choice, bullets }));
+    return tmp;
+  };
+
+  it("never leaves a letter PDF that is too long, stale, or changed after applying", async () => {
+    const tmp = await mkDraft();
+    const dir = path.join(tmp, folder);
+    const pdf = path.join(dir, "chris-straka-cover-letter.pdf");
+    // Typst markup in the words stays words.
+    const body = 'I read #panic("x") and *this*.';
+    expect(saveLetter(tmp, folder, { to: "", body })).toEqual({
+      to: "Hiring Team",
+      body,
+      pdf: true,
+    });
+    const long = "One more paragraph about it.\n\n".repeat(60);
+    expect(saveLetter(tmp, folder, { to: "Dana", body: long }).problem).toContain("one page");
+    expect(existsSync(pdf)).toBe(false);
+    expect(readLetter(tmp, folder).body).toBe(long);
+
+    const job = path.join(dir, "job.md");
+    await writeFile(job, (await readFile(job, "utf8")).replace("status: draft", "status: applied"));
+    expect(() => saveLetter(tmp, folder, { to: "", body })).toThrow("Already applied");
+    await writeFile(job, (await readFile(job, "utf8")).replace("applied", "draft"));
+    // A letter written by hand is never replaced.
+    await rm(path.join(dir, "cover-letter.json"));
+    await writeFile(path.join(dir, "cover-letter.typ"), "By hand.");
+    expect(() => saveLetter(tmp, folder, { to: "", body })).toThrow("by hand");
+    expect(await readFile(path.join(dir, "cover-letter.typ"), "utf8")).toBe("By hand.");
+  });
+
+  it("sends no contact details and offers only wording that is true and fits", async () => {
+    const tmp = await mkDraft();
+    const profile = Bun.YAML.parse(
+      await readFile(path.join(tmp, "content", "profile.yml"), "utf8"),
+    ) as { email: string; phone: string };
+    saveLetter(tmp, folder, { to: "Dana Secret", body: "I like tools. I like maps." });
+    const { spots, bullets } = editOptions(tmp, folder);
+    const part = spots.find((s) => s.part !== "summary")!.part;
+    let sent = "";
+    let edits: object[] = [];
+    const model = http.createServer((req, res) => {
+      sent = "";
+      req.on("data", (c: Buffer) => (sent += c.toString()));
+      req.on("end", () => {
+        const content = JSON.stringify({ reply: "Fix it.", edits });
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      });
+    });
+    model.listen(0, "127.0.0.1");
+    process.env.MODEL_API_URL = await listening(model);
+    try {
+      const ask = (doc: "resume" | "letter", turn: string) =>
+        chat(
+          tmp,
+          { folder, doc, ai: "deepseek", turn, message: "Better?" },
+          new AbortController().signal,
+        );
+      edits = [
+        { before: "I like maps.", after: "I saved 98765 hours." },
+        { before: "I like", after: "I love" },
+        { before: "Not in it.", after: "Gone." },
+      ];
+      const letter = await ask("letter", "a");
+      expect(letter.edits.map((e) => e.after)).toEqual(["I saved 98765 hours."]);
+      expect(letter.edits[0].check).toContain("98765");
+      for (const secret of [profile.email, profile.phone, "Dana Secret"])
+        expect(sent).not.toContain(secret);
+
+      edits = [
+        { part, to: bullets[0].to },
+        { part, to: "made:up" },
+        { part, text: "Saved the company 98765 hours of work." },
+        { part: "made:up", text: "Led a team of engineers." },
+      ];
+      const resume = await ask("resume", "b");
+      expect(resume.edits.map((e) => e.to)).toEqual([bullets[0].to]);
+      // Suggesting changes nothing, and both answers are kept.
+      expect(readLetter(tmp, folder).body).toBe("I like tools. I like maps.");
+      expect(readChat(tmp, folder).turns.map((t) => t.id)).toEqual(["a", "b"]);
+    } finally {
+      process.env.MODEL_API_URL = "";
+      model.close();
+    }
+  });
+});
 
 describe("capture end to end", () => {
   it("fits another project instead of printing a detail without its opening bullet", () => {

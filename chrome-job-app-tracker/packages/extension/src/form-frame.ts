@@ -5,4 +5,5 @@ export const FORM_KEY = "formKey";
 export const windowSlot = (key: string): string => "postingWindow:" + key;
 
 /** Form to page. The page sees these too, so they say nothing private. */
-export type FormMessage = { jat: "size"; height: number; wide: boolean } | { jat: "close" };
+export type FormMessage =
+  { jat: "size"; height: number; wide: boolean } | { jat: "close" | "tuck" };

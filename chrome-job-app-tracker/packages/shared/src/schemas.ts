@@ -116,6 +116,72 @@ export type ChangeRequest = z.infer<typeof ChangeRequest>;
 export const RewordResponse = z.object({ options: z.array(z.string()) });
 export type RewordResponse = z.infer<typeof RewordResponse>;
 
+/** The words of a cover letter; the letterhead, date and sign-off are the template's. */
+export const LetterRequest = z.object({
+  folder: StatusRequest.shape.folder,
+  to: z.string().max(120),
+  body: z.string().max(10000),
+});
+export type LetterRequest = z.infer<typeof LetterRequest>;
+
+export const LetterResponse = z.object({
+  to: z.string(),
+  body: z.string(),
+  /** Why it can't be changed here, when it can't. */
+  locked: z.string().optional(),
+  pdf: z.boolean(),
+  /** Why there is no PDF for these words. */
+  problem: z.string().optional(),
+});
+export type LetterResponse = z.infer<typeof LetterResponse>;
+
+export const AiId = z.enum(["claude", "codex", "gemini", "deepseek"]);
+export type AiId = z.infer<typeof AiId>;
+export const ChatDoc = z.enum(["resume", "letter"]);
+export type ChatDoc = z.infer<typeof ChatDoc>;
+
+/** A change an AI suggests. Nothing changes until the applicant applies it. */
+export const ChatEdit = z.object({
+  /** On a resume, the part to change, as in {@link EditResponse}. */
+  part: z.string().optional(),
+  /** Approved wording to swap in; without it, `after` is a rewording. */
+  to: z.string().optional(),
+  /** Empty adds `after` as a new paragraph. */
+  before: z.string(),
+  after: z.string(),
+  /** Something in `after` that the applicant's facts don't show. */
+  check: z.string().optional(),
+});
+export type ChatEdit = z.infer<typeof ChatEdit>;
+
+export const ChatAnswer = z.object({
+  ai: AiId,
+  reply: z.string(),
+  edits: z.array(ChatEdit),
+});
+export type ChatAnswer = z.infer<typeof ChatAnswer>;
+
+/** One message, and what each AI asked said to it. */
+export const ChatTurn = z.object({
+  id: z.string(),
+  doc: ChatDoc,
+  message: z.string(),
+  answers: z.array(ChatAnswer),
+});
+export type ChatTurn = z.infer<typeof ChatTurn>;
+export const ChatHistory = z.object({ turns: z.array(ChatTurn) });
+export type ChatHistory = z.infer<typeof ChatHistory>;
+
+/** One AI's go at a message. Asking several sends one of these each. */
+export const ChatRequest = z.object({
+  folder: StatusRequest.shape.folder,
+  doc: ChatDoc,
+  ai: AiId,
+  turn: z.string().min(1).max(64),
+  message: z.string().trim().min(1).max(4000),
+});
+export type ChatRequest = z.infer<typeof ChatRequest>;
+
 export const StatusResponse = z.object({
   folder: z.string(),
   status: AppStatus,

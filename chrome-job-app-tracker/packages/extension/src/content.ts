@@ -397,6 +397,9 @@ const FORM_ID = "jat-form";
 /** Local file, so slower than this means the page refused to frame it. */
 const FORM_WAIT_MS = 2500;
 
+/** Narrower windows can't fit the posting and the resume side by side. */
+const DOCK_MIN = 1000;
+
 const FORM_CSS = `
   :host { all: initial; }
   iframe {
@@ -412,6 +415,21 @@ const FORM_CSS = `
     height: calc(100vh - 48px) !important;
     width: min(max(560px, (100vh - 48px) * 8.5 / 11), calc(100vw - 32px));
   }
+  /* Beside the posting, where there is room for both. */
+  @media (min-width: ${DOCK_MIN}px) {
+    iframe.wide {
+      left: auto; right: 16px; translate: none;
+      width: clamp(480px, (100vh - 48px) * 8.5 / 11, 50vw);
+    }
+  }
+  iframe.tucked { visibility: hidden; }
+  button {
+    position: fixed; right: 0; top: 40%; z-index: 2147483647; padding: 14px 10px;
+    font: 600 13px system-ui, sans-serif; writing-mode: vertical-rl; cursor: pointer;
+    color: #17202c; background: #f0a020; border: 0; border-radius: 12px 0 0 12px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / .3);
+  }
+  button[hidden] { display: none; }
   iframe.ready { opacity: 1; transform: none; }
   @media (prefers-reduced-motion: reduce) { iframe { transition: none; } }
 `;
@@ -432,8 +450,40 @@ function openForm(key: string): void {
   frame.title = "Save this job";
   frame.allow = "clipboard-write";
 
+  const back = document.createElement("button");
+  back.type = "button";
+  back.hidden = true;
+  back.textContent = "Résumé and letter";
+  const tuck = (away: boolean): void => {
+    frame.classList.toggle("tucked", away);
+    back.hidden = !away;
+    makeRoom();
+    if (!away) frame.focus();
+  };
+  back.addEventListener("click", () => tuck(false));
+
+  // The page gives up the width the panel takes, so nothing is hidden under it.
+  const page = document.documentElement;
+  const margin = page.style.getPropertyValue("margin-right");
+  const priority = page.style.getPropertyPriority("margin-right");
+  const giveBack = (): void => {
+    if (margin) page.style.setProperty("margin-right", margin, priority);
+    else page.style.removeProperty("margin-right");
+  };
+  const makeRoom = (): void => {
+    const docked =
+      frame.classList.contains("wide") &&
+      !frame.classList.contains("tucked") &&
+      window.innerWidth >= DOCK_MIN;
+    if (docked) page.style.setProperty("margin-right", `${frame.offsetWidth + 32}px`, "important");
+    else giveBack();
+  };
+  window.addEventListener("resize", makeRoom);
+
   const close = (): void => {
     window.clearTimeout(timer);
+    window.removeEventListener("resize", makeRoom);
+    giveBack();
     window.removeEventListener("message", onMessage);
     host.remove();
   };
@@ -449,6 +499,9 @@ function openForm(key: string): void {
       }
       frame.classList.toggle("wide", msg.wide);
       frame.style.height = `${msg.height}px`;
+      makeRoom();
+    } else if (msg?.jat === "tuck") {
+      tuck(true);
     } else if (msg?.jat === "close") {
       close();
       void showCurrentPill();
@@ -463,7 +516,7 @@ function openForm(key: string): void {
   window.addEventListener("message", onMessage);
   document.body.append(host);
   frame.src = `${chrome.runtime.getURL("popup.html")}?key=${key}`;
-  root.append(frame);
+  root.append(frame, back);
 }
 
 type PillMode = "untracked" | "draft" | "applied";

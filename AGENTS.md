@@ -12,7 +12,7 @@ Region only controls the location and work-authorization lines in the header.
 ```
 content/         master bullet library — single source of truth,
                  including defaults.yml (each track's starting projects)
-templates/       lib.typ — the renderer, all layout lives here
+templates/       lib.typ — the résumé's layout; letter.typ — the cover letter's
 applications/    YYYY-MM-DD_company_role/ — job.md, resume.typ, chris-straka-resume.pdf, notes.md
 generic/         the general resume, not tied to a posting; edit resume.typ,
                  then generic/build.sh makes one PDF per region: ca, us, uk,
@@ -76,6 +76,10 @@ When asked to tailor an application:
 ## Writing a cover letter
 
 Use the [cover letter checklist](templates/cover-letter-checklist.md).
+The tracker's Cover letter tab keeps the words in `cover-letter.json` and builds
+the PDF; edit that file's `body` rather than writing a new `cover-letter.typ`.
+Then rebuild it with `typst compile --root . <dir>/cover-letter.typ
+<dir>/chris-straka-cover-letter.pdf` and keep it to one page.
 Check the actual posting and the facts behind each example. Keep application
 materials and drafts private.
 

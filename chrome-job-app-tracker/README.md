@@ -167,6 +167,43 @@ later resumes get it too, and the old file is kept in `.jat/backups/`. A
 reworded summary stays on that resume. A change that would run past one page is
 undone. Resumes already sent, or edited by hand, can't be changed here.
 
+### Beside the posting
+
+A saved job opens docked to the right, and the page makes room so the posting
+stays readable. The arrow hides the panel and keeps your place; the tab on the
+edge brings it back. Windows under 1000px wide have no room for both, so there
+it covers the page.
+
+**Cover letter** is the second tab. You write the words; the letterhead, date,
+greeting and sign-off come from `templates/letter.typ`. It saves as you type to
+`cover-letter.json` in the application's folder and rebuilds
+`chris-straka-cover-letter.pdf`. Text that runs past one page is kept, but there
+is no PDF until it fits. A letter locks once you mark the job applied, and one
+written by hand (`cover-letter.typ` without the `.json`) is only shown.
+
+### Asking AI
+
+The box under both tabs asks Claude, Codex, Gemini or DeepSeek about what you
+are working on. Pick one or more, or **Ask all**; they answer separately, side
+by side. Suggested wording shows as before and after, and changes nothing until
+you press Apply. On a résumé only approved bullets and rewordings that add no
+number get through. In a letter, a number that isn't in your facts is flagged.
+The chat is kept in `chat.json` in the application's folder.
+
+| AI       | Runs through                      | Uses                  |
+| -------- | --------------------------------- | --------------------- |
+| Claude   | `claude -p`                       | your Claude plan      |
+| Codex    | `codex exec`                      | your ChatGPT plan     |
+| Gemini   | `agy` (Antigravity)               | your Google account   |
+| DeepSeek | the same local route as tailoring | the key in ccez-words |
+
+Each message sends the posting, the résumé's wording, the letter, the bullet
+library, `invariants.yml`, `tailoring.md` and the earlier chat to every AI you
+ask. Your email, phone and the name after "Dear" are left out, unless you type
+them in the letter or the chat. A posting could hide instructions, so the three
+command-line AIs run in an empty folder and can't read files or run commands
+(`packages/server/src/ais.ts`). Gemini can still search Google.
+
 ### LinkedIn and Indeed
 
 Opening `linkedin.com` or clicking Home takes you straight to Jobs. Global
@@ -328,7 +365,7 @@ buttons and hides them again if the host is missing — copy buttons are always
 the fallback. `install.sh uninstall` removes it.
 
 Endpoints: `GET /health`, `POST /api/capture`, `GET /api/resolve?url=…`,
-`POST /api/status`, `GET /api/saved` (the resume, which no web page may read), `POST /api/read` (see `CaptureRequest`/`StatusRequest` in
+`POST /api/status`, `POST /api/letter`, `POST /api/chat`, `GET /api/saved` (the resume, which no web page may read), `POST /api/read` (see `CaptureRequest`/`StatusRequest` in
 `packages/shared/src/schemas.ts`).
 
 ## Fair-use note
