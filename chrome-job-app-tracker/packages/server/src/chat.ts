@@ -217,7 +217,8 @@ export async function chat(
     .filter(Boolean)
     .join("\n\n");
 
-  const { reply, edits: raw } = parseReply(await askAi(ai, system, user, signal));
+  const { text, via } = await askAi(ai, system, user, signal);
+  const { reply, edits: raw } = parseReply(text);
   const said = [message, ...earlier.map((t) => t.message)].join("\n");
   const numbers = new Set(numbersIn(`${known}\n${printed}`));
   if (doc === "letter") {
@@ -233,6 +234,7 @@ export async function chat(
     : "";
   const answer: ChatAnswer = {
     ai,
+    via,
     reply: [reply || (raw.length ? "" : "No answer."), note].filter(Boolean).join("\n\n"),
     edits,
   };

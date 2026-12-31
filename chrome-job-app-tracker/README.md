@@ -197,10 +197,15 @@ The chat is kept in `chat.json` in the application's folder.
 | Gemini   | `agy` (Antigravity)               | your Google account   |
 | DeepSeek | the same local route as tailoring | the key in ccez-words |
 
+When Claude, Codex or Gemini is out of quota or doesn't answer, the nearest
+model on your Command Code plan stands in (`cmd -p`), and the answer says which.
+The one that failed is passed over for 15 minutes. The list is `FALLBACKS` in
+`packages/server/src/ais.ts`; GOAT has no Opus, Astra or Neon.
+
 Each message sends the posting, the résumé's wording, the letter, the bullet
 library, `invariants.yml`, `tailoring.md` and the earlier chat to every AI you
 ask. Your email, phone and the name after "Dear" are left out, unless you type
-them in the letter or the chat. A posting could hide instructions, so the three
+them in the letter or the chat. A posting could hide instructions, so the
 command-line AIs run in an empty folder and can't read files or run commands
 (`packages/server/src/ais.ts`). Gemini can still search Google.
 

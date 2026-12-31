@@ -156,6 +156,8 @@ export type ChatEdit = z.infer<typeof ChatEdit>;
 
 export const ChatAnswer = z.object({
   ai: AiId,
+  /** The model that stood in, when the AI itself was out of quota or down. */
+  via: z.string().optional(),
   reply: z.string(),
   edits: z.array(ChatEdit),
 });

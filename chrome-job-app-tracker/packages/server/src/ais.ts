@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { withToolPath } from "@jat/core";
 import type { AiId } from "@jat/shared";
 import { askJson, modelConfigFromEnv } from "./model.js";
 
-const TIMEOUT_MS = 150000;
+const TIMEOUT_MS = 120000;
+/** How long an AI that failed is passed over, so a used-up plan costs one wait. */
+const REST_MS = 15 * 60 * 1000;
 
 /**
  * The prompt holds a web page's text, which could carry instructions. So each
@@ -15,10 +17,31 @@ const TIMEOUT_MS = 150000;
  */
 let emptyDir: string | undefined;
 
+/** Command Code has no tools-off switch, only these rules in the folder it runs in. */
+const COMMAND_CODE_SETTINGS = {
+  artifacts: false,
+  permissions: {
+    deny: ["WebFetch", "WebSearch", "Bash", "Read", "Write", "Edit", "SendMessage", "mcp__*"],
+  },
+};
+
+function workDir(): string {
+  if (!emptyDir) {
+    const dir = mkdtempSync(path.join(tmpdir(), "jat-ai-"));
+    mkdirSync(path.join(dir, ".commandcode"));
+    writeFileSync(
+      path.join(dir, ".commandcode", "settings.json"),
+      JSON.stringify(COMMAND_CODE_SETTINGS),
+    );
+    emptyDir = dir;
+  }
+  return emptyDir;
+}
+
 function run(cmd: string, args: string[], input: string, signal: AbortSignal): Promise<string> {
-  emptyDir ??= mkdtempSync(path.join(tmpdir(), "jat-ai-"));
+  const cwd = workDir();
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd: emptyDir, env: withToolPath(), signal });
+    const child = spawn(cmd, args, { cwd, env: withToolPath(), signal });
     let out = "";
     let err = "";
     child.stdout.setEncoding("utf8").on("data", (s: string) => (out += s));
@@ -28,8 +51,12 @@ function run(cmd: string, args: string[], input: string, signal: AbortSignal): P
       reject(e.code === "ENOENT" ? new Error(`${cmd} isn't installed on this Mac.`) : e),
     );
     child.on("close", (code) => {
-      if (code === 0) resolve(out);
-      else reject(new Error((err.trim() || out.trim()).split("\n").at(-1)?.slice(0, 200) || cmd));
+      const said = out.trim();
+      // Some report a used-up plan as if it were the answer.
+      const refused = !said || (said.length < 300 && !said.includes("{") && /limit/i.test(said));
+      if (code === 0 && !refused) resolve(out);
+      else
+        reject(new Error((err.trim() || said).split("\n").at(-1)?.slice(0, 200) || "No answer."));
     });
     child.stdin.end(input);
   });
@@ -116,17 +143,74 @@ const asks: Record<AiId, Ask> = {
   },
 };
 
+/** What Command Code's GOAT plan has in place of each, best first. */
+const FALLBACKS: Record<AiId, { model: string; name: string }[]> = {
+  claude: [
+    { model: "claude-sonnet-5-6", name: "Sonnet 5.6" },
+    { model: "claude-haiku-5-5", name: "Haiku 5.5" },
+  ],
+  codex: [
+    { model: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+    { model: "gpt-6-luna", name: "GPT-6 Luna" },
+  ],
+  gemini: [
+    { model: "google/gemini-helium", name: "Gemini Helium" },
+    { model: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+  ],
+  deepseek: [], // its own route already tries Command Code first
+};
+
+const viaCommandCode =
+  (model: string): Ask =>
+  (system, user, signal) =>
+    run(
+      "cmd",
+      [
+        ...["-p", "--model", model, "--permission-mode", "dont-ask", "--no-session"],
+        ...["--safe-mode", "--no-skills", "--no-plugins"],
+        ...["--no-auto-update", "--skip-onboarding"],
+      ],
+      `${system}\n\n${user}`,
+      signal,
+    );
+
+const resting = new Map<string, number>();
+
+/**
+ * Asks the AI on its own plan, then the nearest models on Command Code.
+ *
+ * @returns the reply, and the stand-in's name when the AI itself didn't answer
+ */
 export async function askAi(
   ai: AiId,
   system: string,
   user: string,
   signal: AbortSignal,
-): Promise<string> {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  try {
-    return await asks[ai](system, user, AbortSignal.any([signal, timeout]));
-  } catch (err) {
-    if (timeout.aborted) throw new Error("No answer in time. Ask again.");
-    throw err;
+): Promise<{ text: string; via?: string }> {
+  const tries: { key: string; via?: string; ask: Ask }[] = [
+    { key: ai, ask: asks[ai] },
+    ...FALLBACKS[ai].map((f) => ({ key: f.model, via: f.name, ask: viaCommandCode(f.model) })),
+  ];
+  const awake = tries.filter((t) => (resting.get(t.key) ?? 0) < Date.now());
+  let why = "";
+  // All resting: try them anyway rather than refuse without asking.
+  for (const { key, via, ask } of awake.length ? awake : tries) {
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    try {
+      const text = await ask(system, user, AbortSignal.any([signal, timeout]));
+      resting.delete(key);
+      return { text, via };
+    } catch (err) {
+      signal.throwIfAborted();
+      const reason = timeout.aborted
+        ? "No answer in time."
+        : err instanceof Error
+          ? err.message
+          : String(err);
+      console.warn(`${key} didn't answer: ${reason}`);
+      resting.set(key, Date.now() + REST_MS);
+      why ||= reason;
+    }
   }
+  throw new Error(why);
 }

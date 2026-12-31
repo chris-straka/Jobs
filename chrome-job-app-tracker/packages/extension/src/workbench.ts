@@ -200,7 +200,9 @@ export function createWorkbench(host: Host) {
 
   function answerNode(answer: ChatAnswer, about: ChatDoc): HTMLElement {
     const node = make("article", "answer");
-    node.append(make("b", "", NAMES[answer.ai]));
+    const name = make("b", "", NAMES[answer.ai]);
+    if (answer.via) name.append(` · ${answer.via} stood in`);
+    node.append(name);
     if (answer.reply) node.append(make("p", "", answer.reply));
     node.append(...answer.edits.map((e) => editNode(e, about)));
     return node;
